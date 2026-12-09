@@ -1,0 +1,18 @@
+[Unit]
+Description=GenTrade Pro - Generator Export Trade & Documents Web System
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/generator-trade-web
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8602
+Environment=DATA_DIR=/opt/generator-trade-web/data
+ExecStart=/usr/local/bin/node /opt/generator-trade-web/dist/server/index.js
+Restart=always
+RestartSec=3
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

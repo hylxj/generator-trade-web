@@ -1,0 +1,153 @@
+export interface CompanyProfile {
+  id?: number;
+  name_en: string;
+  name_cn: string;
+  address_en: string;
+  address_cn: string;
+  contact_name: string;
+  phone: string;
+  email: string;
+  website: string;
+  tax_id: string;
+  customs_code: string;
+  bank_beneficiary: string;
+  bank_name: string;
+  bank_address: string;
+  bank_account: string;
+  bank_swift: string;
+  default_warranty: string;
+  default_terms: string;
+  logo_url: string;
+}
+
+export interface Customer {
+  id: number;
+  company_name: string;
+  country: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  whatsapp: string;
+  tax_id: string;
+  address: string;
+  port_of_discharge: string;
+  currency: string;
+  level: string;
+  source: string;
+  notes: string;
+  order_count?: number;
+  total_order_amount?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CustomerFollowup {
+  id: number;
+  customer_id: number;
+  content: string;
+  next_action: string;
+  created_at: string;
+}
+
+export interface Product {
+  id: number;
+  sku: string;
+  name_en: string;
+  name_cn: string;
+  category: string;
+  power_kva: string;
+  power_kw: string;
+  engine_brand: string;
+  alternator_brand: string;
+  voltage_freq: string;
+  unit: string;
+  unit_price: number;
+  hs_code: string;
+  customs_elements: string;
+  packing_type: string;
+  dimension_mm: string;
+  cbm: number;
+  net_weight: number;
+  gross_weight: number;
+  image_url: string;
+  specs: string;
+}
+
+export interface OrderItem {
+  id?: number;
+  order_id?: number;
+  product_id?: number | null;
+  sku: string;
+  name_en: string;
+  name_cn: string;
+  specs: string;
+  hs_code: string;
+  customs_elements: string;
+  image_url: string;
+  quantity: number;
+  unit: string;
+  unit_price: number;
+  amount: number;
+  packing_type: string;
+  packages: number;
+  cbm_unit: number;
+  nw_unit: number;
+  gw_unit: number;
+}
+
+export type OrderStatus = 'draft' | 'quoted' | 'pi_confirmed' | 'in_production' | 'shipped' | 'completed';
+
+export interface Order {
+  id: number;
+  doc_no: string;
+  customer_id: number | null;
+  buyer_company: string;
+  buyer_contact: string;
+  buyer_email: string;
+  buyer_phone: string;
+  buyer_address: string;
+  buyer_country: string;
+  buyer_tax_id: string;
+  status: OrderStatus;
+  incoterm: string;
+  currency: string;
+  port_of_loading: string;
+  port_of_discharge: string;
+  transport_mode: string;
+  payment_terms: string;
+  delivery_time: string;
+  validity_days: number;
+  shipping_marks: string;
+  bl_no: string;
+  vessel_voyage: string;
+  etd: string;
+  eta: string;
+  freight_cost: number;
+  insurance_cost: number;
+  discount: number;
+  total_amount: number;
+  deposit_paid: number;
+  balance_paid: number;
+  theme_id: string;
+  doc_lang: string;
+  notes: string;
+  items?: OrderItem[];
+  item_count?: number;
+  total_qty?: number;
+  total_cbm?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DashboardData {
+  customerCount: number;
+  productCount: number;
+  orderStats: {
+    total_orders: number;
+    active_orders: number;
+    total_amount: number;
+    total_received: number;
+    pending_balance: number;
+  };
+  recentOrders: Order[];
+}

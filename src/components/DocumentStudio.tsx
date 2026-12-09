@@ -1,0 +1,1075 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Save,
+  Printer,
+  Plus,
+  Trash2,
+  Palette,
+  Globe,
+  CheckCircle2,
+  FileText,
+  Edit3,
+  Eye,
+  Ship,
+} from 'lucide-react';
+import { api } from '../api';
+import { DOC_THEMES, getDocTheme } from '../data/themes';
+import { DOC_LANGUAGES, getDocLang, numberToEnglishWords, recommendContainer } from '../data/docI18n';
+import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
+
+type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
+
+const DOC_TABS: { id: DocTab; label: string; prefix: string }[] = [
+  { id: 'quotation', label: '报价单 QT', prefix: 'QT' },
+  { id: 'pi', label: '形式发票 PI', prefix: 'PI' },
+  { id: 'sc', label: '销售合同 SC', prefix: 'SC' },
+  { id: 'ci', label: '商业发票 CI', prefix: 'CI' },
+  { id: 'pl', label: '装箱单 PL', prefix: 'PL' },
+  { id: 'customs', label: '报关单草单', prefix: 'CD' },
+  { id: 'auth', label: '报关委托书', prefix: 'PA' },
+];
+
+interface Props {
+  orderId: number | null;
+  onBack: () => void;
+  onSaved: (order: Order) => void;
+}
+
+function makeEmptyOrder(): Order {
+  return {
+    id: 0,
+    doc_no: '',
+    customer_id: null,
+    buyer_company: '',
+    buyer_contact: '',
+    buyer_email: '',
+    buyer_phone: '',
+    buyer_address: '',
+    buyer_country: '',
+    buyer_tax_id: '',
+    status: 'quoted',
+    incoterm: 'FOB',
+    currency: 'USD',
+    port_of_loading: 'Shanghai, China',
+    port_of_discharge: '',
+    transport_mode: 'By Sea',
+    payment_terms: '30% T/T deposit in advance, 70% balance before shipment',
+    delivery_time: '25 days after receiving 30% deposit',
+    validity_days: 30,
+    shipping_marks: 'N/M',
+    bl_no: '',
+    vessel_voyage: '',
+    etd: '',
+    eta: '',
+    freight_cost: 0,
+    insurance_cost: 0,
+    discount: 0,
+    total_amount: 0,
+    deposit_paid: 0,
+    balance_paid: 0,
+    theme_id: 'classic-blue',
+    doc_lang: 'en',
+    notes: '',
+    items: [],
+  };
+}
+
+export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) => {
+  const [company, setCompany] = useState<CompanyProfile | null>(null);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [order, setOrder] = useState<Order>(makeEmptyOrder());
+  const [activeDoc, setActiveDoc] = useState<DocTab>('quotation');
+  const [viewMode, setViewMode] = useState<'split' | 'edit' | 'preview'>('split');
+  const [saving, setSaving] = useState(false);
+  const [savedTip, setSavedTip] = useState(false);
+
+  useEffect(() => {
+    Promise.all([api.getCompany(), api.getCustomers(), api.getProducts()]).then(([comp, custs, prods]) => {
+      setCompany(comp);
+      setCustomers(custs);
+      setProducts(prods);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (orderId) {
+      api.getOrder(orderId).then((data) => {
+        setOrder({ ...data, items: data.items || [] });
+      });
+    } else {
+      setOrder(makeEmptyOrder());
+    }
+  }, [orderId]);
+
+  const items = order.items || [];
+
+  const totals = useMemo(() => {
+    const subtotal = items.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.unit_price || 0), 0);
+    const grandTotal = Math.max(
+      0,
+      Number((subtotal + Number(order.freight_cost || 0) + Number(order.insurance_cost || 0) - Number(order.discount || 0)).toFixed(2))
+    );
+    const totalQty = items.reduce((s, it) => s + Number(it.quantity || 0), 0);
+    const totalPackages = items.reduce((s, it) => s + Number(it.packages || 0), 0);
+    const totalCbm = items.reduce((s, it) => s + Number(it.cbm_unit || 0) * Number(it.quantity || 0), 0);
+    const totalNw = items.reduce((s, it) => s + Number(it.nw_unit || 0) * Number(it.quantity || 0), 0);
+    const totalGw = items.reduce((s, it) => s + Number(it.gw_unit || 0) * Number(it.quantity || 0), 0);
+    return { subtotal, grandTotal, totalQty, totalPackages, totalCbm, totalNw, totalGw };
+  }, [items, order.freight_cost, order.insurance_cost, order.discount]);
+
+  const theme = getDocTheme(order.theme_id);
+  const lang = getDocLang(order.doc_lang);
+
+  const derivedDocNo = (tab: DocTab) => {
+    const base = order.doc_no || 'GT-NEW';
+    const prefix = DOC_TABS.find((t) => t.id === tab)?.prefix || 'GT';
+    return base.startsWith('GT-') ? `${prefix}-${base.slice(3)}` : `${prefix}-${base}`;
+  };
+
+  const handleSelectCustomer = (custIdStr: string) => {
+    if (!custIdStr) {
+      setOrder({ ...order, customer_id: null });
+      return;
+    }
+    const c = customers.find((x) => x.id === Number(custIdStr));
+    if (!c) return;
+    setOrder({
+      ...order,
+      customer_id: c.id,
+      buyer_company: c.company_name,
+      buyer_contact: c.contact_name,
+      buyer_email: c.email,
+      buyer_phone: c.phone || c.whatsapp,
+      buyer_address: c.address,
+      buyer_country: c.country,
+      buyer_tax_id: c.tax_id,
+      port_of_discharge: c.port_of_discharge || order.port_of_discharge,
+      currency: c.currency || order.currency,
+    });
+  };
+
+  const handleAddProduct = (prodIdStr: string) => {
+    if (!prodIdStr) return;
+    const p = products.find((x) => x.id === Number(prodIdStr));
+    if (!p) return;
+    const newItem: OrderItem = {
+      product_id: p.id,
+      sku: p.sku,
+      name_en: p.name_en,
+      name_cn: p.name_cn,
+      specs: p.specs,
+      hs_code: p.hs_code,
+      customs_elements: p.customs_elements,
+      image_url: p.image_url,
+      quantity: 1,
+      unit: p.unit || 'SET',
+      unit_price: p.unit_price,
+      amount: p.unit_price,
+      packing_type: p.packing_type || 'Plywood Case',
+      packages: 1,
+      cbm_unit: p.cbm,
+      nw_unit: p.net_weight,
+      gw_unit: p.gross_weight,
+    };
+    setOrder({ ...order, items: [...items, newItem] });
+  };
+
+  const handleAddBlankItem = () => {
+    setOrder({
+      ...order,
+      items: [
+        ...items,
+        {
+          sku: '',
+          name_en: '',
+          name_cn: '',
+          specs: '',
+          hs_code: '8502110000',
+          customs_elements: '',
+          image_url: '',
+          quantity: 1,
+          unit: 'SET',
+          unit_price: 0,
+          amount: 0,
+          packing_type: 'Plywood Case',
+          packages: 1,
+          cbm_unit: 0,
+          nw_unit: 0,
+          gw_unit: 0,
+        },
+      ],
+    });
+  };
+
+  const updateItem = (idx: number, patch: Partial<OrderItem>) => {
+    const next = items.map((it, i) => {
+      if (i !== idx) return it;
+      const merged = { ...it, ...patch };
+      merged.amount = Number((Number(merged.quantity || 0) * Number(merged.unit_price || 0)).toFixed(2));
+      return merged;
+    });
+    setOrder({ ...order, items: next });
+  };
+
+  const removeItem = (idx: number) => {
+    setOrder({ ...order, items: items.filter((_, i) => i !== idx) });
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const payload = { ...order, total_amount: totals.grandTotal };
+      const saved = order.id ? await api.updateOrder(order.id, payload) : await api.createOrder(payload);
+      setOrder({ ...saved, items: saved.items || [] });
+      onSaved(saved);
+      setSavedTip(true);
+      setTimeout(() => setSavedTip(false), 2200);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePrintPdf = () => {
+    const prevTitle = document.title;
+    document.title = `${derivedDocNo(activeDoc)}_${order.buyer_company || 'Document'}`;
+    window.print();
+    setTimeout(() => {
+      document.title = prevTitle;
+    }, 500);
+  };
+
+  const fmtMoney = (n: number) =>
+    `${order.currency} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const docDate = (order.created_at || new Date().toISOString()).slice(0, 10);
+
+  return (
+    <div className="space-y-4">
+      {/* Top Action Bar (Hidden in Print) */}
+      <div className="no-print bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" /> 返回
+          </button>
+          <div className="h-5 w-px bg-slate-200" />
+          <div>
+            <div className="text-sm font-bold text-slate-900">
+              {order.doc_no || '新建外贸报价 / 全套单证'}
+            </div>
+            <div className="text-[11px] text-slate-400">一套信息录入 → 7 套外贸单证实时同步生成</div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* View Mode */}
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+            <button
+              onClick={() => setViewMode('edit')}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${viewMode === 'edit' ? 'bg-white shadow-xs font-medium text-slate-900' : 'text-slate-500'}`}
+            >
+              <Edit3 className="w-3.5 h-3.5" /> 填单
+            </button>
+            <button
+              onClick={() => setViewMode('split')}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${viewMode === 'split' ? 'bg-white shadow-xs font-medium text-slate-900' : 'text-slate-500'}`}
+            >
+              分屏
+            </button>
+            <button
+              onClick={() => setViewMode('preview')}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${viewMode === 'preview' ? 'bg-white shadow-xs font-medium text-slate-900' : 'text-slate-500'}`}
+            >
+              <Eye className="w-3.5 h-3.5" /> 预览
+            </button>
+          </div>
+
+          {/* 9 Themes Selector */}
+          <div className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs">
+            <Palette className="w-3.5 h-3.5" style={{ color: theme.primary }} />
+            <select
+              value={order.theme_id}
+              onChange={(e) => setOrder({ ...order, theme_id: e.target.value })}
+              className="bg-transparent focus:outline-none text-slate-700 font-medium cursor-pointer"
+            >
+              {DOC_THEMES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  配色: {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 11 Languages Selector */}
+          <div className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs">
+            <Globe className="w-3.5 h-3.5 text-blue-600" />
+            <select
+              value={order.doc_lang}
+              onChange={(e) => setOrder({ ...order, doc_lang: e.target.value })}
+              className="bg-transparent focus:outline-none text-slate-700 font-medium cursor-pointer"
+            >
+              {DOC_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {savedTip && (
+            <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
+              <CheckCircle2 className="w-4 h-4" /> 已保存
+            </span>
+          )}
+
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {saving ? '保存中...' : '保存单据'}
+          </button>
+
+          <button
+            onClick={handlePrintPdf}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            导出高清 PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split Area */}
+      <div className={`grid gap-5 ${viewMode === 'split' ? 'grid-cols-1 xl:grid-cols-12' : 'grid-cols-1'}`}>
+        {/* Left: Data Entry Form (Hidden in Print) */}
+        {viewMode !== 'preview' && (
+          <div className={`no-print space-y-4 ${viewMode === 'split' ? 'xl:col-span-5' : ''}`}>
+            {/* 1. Buyer & Order Status */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">1. 客户抬头与订单状态</h3>
+                <select
+                  value={order.status}
+                  onChange={(e) => setOrder({ ...order, status: e.target.value as OrderStatus })}
+                  className="text-xs border border-slate-200 rounded-md px-2 py-1 bg-slate-50 font-medium"
+                >
+                  <option value="draft">草稿</option>
+                  <option value="quoted">已报价</option>
+                  <option value="pi_confirmed">PI 已确认</option>
+                  <option value="in_production">生产中</option>
+                  <option value="shipped">已出运</option>
+                  <option value="completed">已完成</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">从客户库一键导入（或下方手动修改）</label>
+                <select
+                  value={order.customer_id || ''}
+                  onChange={(e) => handleSelectCustomer(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  <option value="">-- 选择已有客户自动填充抬头 --</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.company_name} ({c.country})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-sm">
+                <div className="col-span-2">
+                  <input
+                    placeholder="买方公司全称 *"
+                    value={order.buyer_company}
+                    onChange={(e) => setOrder({ ...order, buyer_company: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <input
+                  placeholder="联系人"
+                  value={order.buyer_contact}
+                  onChange={(e) => setOrder({ ...order, buyer_contact: e.target.value })}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                />
+                <input
+                  placeholder="国家/地区"
+                  value={order.buyer_country}
+                  onChange={(e) => setOrder({ ...order, buyer_country: e.target.value })}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                />
+                <input
+                  placeholder="邮箱"
+                  value={order.buyer_email}
+                  onChange={(e) => setOrder({ ...order, buyer_email: e.target.value })}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                />
+                <input
+                  placeholder="VAT / 税号"
+                  value={order.buyer_tax_id}
+                  onChange={(e) => setOrder({ ...order, buyer_tax_id: e.target.value })}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                />
+                <div className="col-span-2">
+                  <input
+                    placeholder="买方详细地址"
+                    value={order.buyer_address}
+                    onChange={(e) => setOrder({ ...order, buyer_address: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Trade & Shipping Terms */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
+              <h3 className="text-sm font-bold text-slate-900">2. 贸易条款、物流与收款追踪</h3>
+              <div className="grid grid-cols-3 gap-2.5 text-sm">
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">贸易条款</label>
+                  <select
+                    value={order.incoterm}
+                    onChange={(e) => setOrder({ ...order, incoterm: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  >
+                    <option value="FOB">FOB</option>
+                    <option value="CIF">CIF</option>
+                    <option value="CFR">CFR</option>
+                    <option value="EXW">EXW</option>
+                    <option value="DDP">DDP</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">币种</label>
+                  <select
+                    value={order.currency}
+                    onChange={(e) => setOrder({ ...order, currency: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  >
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="CNY">CNY</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">运输方式</label>
+                  <select
+                    value={order.transport_mode}
+                    onChange={(e) => setOrder({ ...order, transport_mode: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  >
+                    <option value="By Sea">By Sea 海运</option>
+                    <option value="By Air">By Air 空运</option>
+                    <option value="By Rail">By Rail 铁路</option>
+                  </select>
+                </div>
+                <div className="col-span-3 sm:col-span-1">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">起运港</label>
+                  <input
+                    value={order.port_of_loading}
+                    onChange={(e) => setOrder({ ...order, port_of_loading: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div className="col-span-3 sm:col-span-2">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">目的港</label>
+                  <input
+                    value={order.port_of_discharge}
+                    onChange={(e) => setOrder({ ...order, port_of_discharge: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div className="col-span-3">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">付款条款</label>
+                  <input
+                    value={order.payment_terms}
+                    onChange={(e) => setOrder({ ...order, payment_terms: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">交货期</label>
+                  <input
+                    value={order.delivery_time}
+                    onChange={(e) => setOrder({ ...order, delivery_time: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">提单号 B/L</label>
+                  <input
+                    value={order.bl_no}
+                    onChange={(e) => setOrder({ ...order, bl_no: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">海运费</label>
+                  <input
+                    type="number"
+                    value={order.freight_cost}
+                    onChange={(e) => setOrder({ ...order, freight_cost: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">保险费</label>
+                  <input
+                    type="number"
+                    value={order.insurance_cost}
+                    onChange={(e) => setOrder({ ...order, insurance_cost: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">折扣 (-)</label>
+                  <input
+                    type="number"
+                    value={order.discount}
+                    onChange={(e) => setOrder({ ...order, discount: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-emerald-700 mb-0.5 font-medium">已收定金</label>
+                  <input
+                    type="number"
+                    value={order.deposit_paid}
+                    onChange={(e) => setOrder({ ...order, deposit_paid: Number(e.target.value) })}
+                    className="w-full border border-emerald-200 rounded-lg px-2.5 py-1.5 bg-emerald-50/40"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-emerald-700 mb-0.5 font-medium">已收尾款</label>
+                  <input
+                    type="number"
+                    value={order.balance_paid}
+                    onChange={(e) => setOrder({ ...order, balance_paid: Number(e.target.value) })}
+                    className="w-full border border-emerald-200 rounded-lg px-2.5 py-1.5 bg-emerald-50/40"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">待收余额</label>
+                  <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">
+                    {Math.max(0, totals.grandTotal - Number(order.deposit_paid || 0) - Number(order.balance_paid || 0)).toLocaleString()}
+                  </div>
+                </div>
+                <div className="col-span-3">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">唛头 (Shipping Marks) / 特别备注</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <textarea
+                      rows={2}
+                      placeholder="唛头"
+                      value={order.shipping_marks}
+                      onChange={(e) => setOrder({ ...order, shipping_marks: e.target.value })}
+                      className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
+                    />
+                    <textarea
+                      rows={2}
+                      placeholder="单据特别备注"
+                      value={order.notes}
+                      onChange={(e) => setOrder({ ...order, notes: e.target.value })}
+                      className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Generator Items */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">3. 发电机与选配件明细</h3>
+                <button
+                  onClick={handleAddBlankItem}
+                  className="text-xs text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> 手动加一行
+                </button>
+              </div>
+
+              <select
+                value=""
+                onChange={(e) => handleAddProduct(e.target.value)}
+                className="w-full border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2 text-sm text-blue-900 font-medium"
+              >
+                <option value="">+ 从发电机机型库快速添加（自动带出规格/HS编码/CBM/毛净重）</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    [{p.sku}] {p.name_en} — ${p.unit_price} ({p.cbm} CBM)
+                  </option>
+                ))}
+              </select>
+
+              <div className="space-y-2.5">
+                {items.map((it, idx) => (
+                  <div key={idx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={it.sku}
+                        onChange={(e) => updateItem(idx, { sku: e.target.value })}
+                        placeholder="型号"
+                        className="w-24 border border-slate-200 rounded px-2 py-1 text-xs font-mono bg-white"
+                      />
+                      <input
+                        value={it.name_en}
+                        onChange={(e) => updateItem(idx, { name_en: e.target.value })}
+                        placeholder="英文品名"
+                        className="flex-1 border border-slate-200 rounded px-2 py-1 text-xs font-medium bg-white"
+                      />
+                      <button
+                        onClick={() => removeItem(idx)}
+                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <input
+                      value={it.specs}
+                      onChange={(e) => updateItem(idx, { specs: e.target.value })}
+                      placeholder="技术规格（功率/发动机/电球/电压频率）"
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-xs bg-white text-slate-600"
+                    />
+                    <div className="grid grid-cols-4 gap-2 text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-400">数量</span>
+                        <input
+                          type="number"
+                          value={it.quantity}
+                          onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })}
+                          className="w-full border border-slate-200 rounded px-2 py-1 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400">单价 ({order.currency})</span>
+                        <input
+                          type="number"
+                          value={it.unit_price}
+                          onChange={(e) => updateItem(idx, { unit_price: Number(e.target.value) })}
+                          className="w-full border border-slate-200 rounded px-2 py-1 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400">单台 CBM</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={it.cbm_unit}
+                          onChange={(e) => updateItem(idx, { cbm_unit: Number(e.target.value) })}
+                          className="w-full border border-slate-200 rounded px-2 py-1 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400">单台毛重(kg)</span>
+                        <input
+                          type="number"
+                          value={it.gw_unit}
+                          onChange={(e) => updateItem(idx, { gw_unit: Number(e.target.value) })}
+                          className="w-full border border-slate-200 rounded px-2 py-1 bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {items.length === 0 && (
+                  <div className="text-center py-6 text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
+                    请从上方下拉框选择发电机机型或点击「手动加一行」
+                  </div>
+                )}
+              </div>
+
+              {/* Container Summary */}
+              <div className="rounded-lg bg-slate-900 text-white p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="inline-flex items-center gap-1.5">
+                  <Ship className="w-4 h-4 text-sky-400" />
+                  总体积 <b>{totals.totalCbm.toFixed(2)} CBM</b> · 建议柜型: <b className="text-sky-300">{recommendContainer(totals.totalCbm)}</b>
+                </div>
+                <div>
+                  总毛重 <b>{totals.totalGw.toLocaleString()} kg</b> · 总额 <b className="text-emerald-300">{fmtMoney(totals.grandTotal)}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Right: Live 7-Document Preview & Print Sheet */}
+        {viewMode !== 'edit' && (
+          <div className={`${viewMode === 'split' ? 'xl:col-span-7' : ''} space-y-3`}>
+            {/* 7 Document Tabs (Hidden in Print) */}
+            <div className="no-print bg-white rounded-xl border border-slate-200 p-2 shadow-xs flex flex-wrap gap-1.5">
+              {DOC_TABS.map((t) => {
+                const active = activeDoc === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setActiveDoc(t.id)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition"
+                    style={
+                      active
+                        ? { backgroundColor: theme.primary, color: '#ffffff' }
+                        : { backgroundColor: '#f8fafc', color: '#475569' }
+                    }
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* A4 Printable Sheet */}
+            <div
+              dir={lang.dir || 'ltr'}
+              className="print-only-sheet bg-white rounded-xl border border-slate-200 shadow-md p-7 sm:p-9 text-[12px] leading-relaxed text-slate-800"
+            >
+              {/* Top Color Accent Bar */}
+              <div className="h-2 rounded-full mb-5" style={{ backgroundColor: theme.primary }} />
+
+              {/* Header */}
+              <div className="flex justify-between items-start gap-6 pb-4 border-b" style={{ borderColor: theme.border }}>
+                <div className="space-y-0.5 max-w-[60%]">
+                  <div className="text-base font-extrabold tracking-tight" style={{ color: theme.primary }}>
+                    {activeDoc === 'customs' || activeDoc === 'auth'
+                      ? company?.name_cn || company?.name_en
+                      : company?.name_en || 'YOUR COMPANY NAME'}
+                  </div>
+                  {company?.name_cn && activeDoc !== 'customs' && activeDoc !== 'auth' && (
+                    <div className="text-[11px] text-slate-500">{company.name_cn}</div>
+                  )}
+                  <div className="text-[11px] text-slate-500">
+                    {activeDoc === 'customs' || activeDoc === 'auth' ? company?.address_cn : company?.address_en}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Tel: {company?.phone} | Email: {company?.email}
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <div
+                    className="inline-block px-3 py-1 rounded-md text-sm font-extrabold tracking-wide"
+                    style={{ backgroundColor: theme.badgeBg, color: theme.textAccent }}
+                  >
+                    {lang.titles[activeDoc]}
+                  </div>
+                  <div className="mt-2 space-y-0.5 text-[11px]">
+                    <div>
+                      <span className="text-slate-400">{lang.fields.docNo}: </span>
+                      <span className="font-mono font-bold text-slate-900">{derivedDocNo(activeDoc)}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">{lang.fields.date}: </span>
+                      <span className="font-medium">{docDate}</span>
+                    </div>
+                    {activeDoc !== 'quotation' && (
+                      <div>
+                        <span className="text-slate-400">{lang.fields.refNo}: </span>
+                        <span className="font-mono">{derivedDocNo('sc')}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Special Layout for 代理报关委托书 */}
+              {activeDoc === 'auth' ? (
+                <div className="mt-5 space-y-5 text-xs">
+                  <div className="p-4 rounded-lg border" style={{ backgroundColor: theme.primaryLight, borderColor: theme.border }}>
+                    <div className="font-bold text-sm mb-2" style={{ color: theme.textAccent }}>
+                      委托报关声明（供报关行/货代使用）
+                    </div>
+                    <p className="leading-6">
+                      兹委托贵司作为我司代理，全权办理下述出口货物之报关、查验、放行及相关海关手续。我司保证所提供商业发票、装箱单、合同及申报要素真实、完整、合法，并承担相应法律责任。
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 border rounded-lg p-4" style={{ borderColor: theme.border }}>
+                    <div><span className="text-slate-400">委托单位（经营单位）：</span><b>{company?.name_cn}</b></div>
+                    <div><span className="text-slate-400">海关十位编码：</span><b className="font-mono">{company?.customs_code}</b></div>
+                    <div><span className="text-slate-400">统一社会信用代码：</span><b className="font-mono">{company?.tax_id}</b></div>
+                    <div><span className="text-slate-400">联系人 / 电话：</span>{company?.contact_name} / {company?.phone}</div>
+                    <div><span className="text-slate-400">主要商品名称：</span>{items[0]?.name_cn || items[0]?.name_en || '-'} 等 {items.length} 项</div>
+                    <div><span className="text-slate-400">主要 HS 编码：</span><b className="font-mono">{items[0]?.hs_code || '-'}</b></div>
+                    <div><span className="text-slate-400">申报总金额：</span><b>{fmtMoney(totals.grandTotal)} ({order.incoterm})</b></div>
+                    <div><span className="text-slate-400">启运港 → 运抵国/目的港：</span>{order.port_of_loading} → {order.port_of_discharge}</div>
+                    <div><span className="text-slate-400">提运单号 B/L：</span><b className="font-mono">{order.bl_no || '待订舱补填'}</b></div>
+                    <div><span className="text-slate-400">件数 / 毛重 / 体积：</span>{totals.totalPackages} 件 / {totals.totalGw} kg / {totals.totalCbm.toFixed(2)} CBM</div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-8 pt-10">
+                    <div>
+                      <div className="text-slate-500">委托方（盖公章及法人章）：</div>
+                      <div className="mt-10 border-b border-slate-400 pb-1 font-medium">{company?.name_cn}</div>
+                      <div className="mt-1 text-[11px] text-slate-400">日期：{docDate}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500">受托报关企业签收盖章：</div>
+                      <div className="mt-10 border-b border-slate-400 pb-1 text-slate-400">（报关行填写）</div>
+                      <div className="mt-1 text-[11px] text-slate-400">日期：____年__月__日</div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Buyer & Trade Info Grid */}
+                  <div className="grid grid-cols-2 gap-4 mt-4">
+                    <div className="p-3 rounded-lg border" style={{ backgroundColor: theme.primaryLight, borderColor: theme.border }}>
+                      <div className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: theme.primary }}>
+                        {lang.fields.buyer}
+                      </div>
+                      <div className="font-bold text-slate-900">{order.buyer_company || '-'}</div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">{order.buyer_address || '-'}</div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        Attn: {order.buyer_contact || '-'} | {order.buyer_email || '-'}
+                      </div>
+                      {order.buyer_tax_id && (
+                        <div className="text-[11px] text-slate-500">VAT / Tax ID: {order.buyer_tax_id}</div>
+                      )}
+                    </div>
+
+                    <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+                      <div><span className="text-slate-400">{lang.fields.incoterm}:</span> <b>{order.incoterm}</b></div>
+                      <div><span className="text-slate-400">{lang.fields.currency}:</span> <b>{order.currency}</b></div>
+                      <div><span className="text-slate-400">{lang.fields.portLoading}:</span> {order.port_of_loading}</div>
+                      <div><span className="text-slate-400">{lang.fields.portDischarge}:</span> {order.port_of_discharge || '-'}</div>
+                      <div><span className="text-slate-400">{lang.fields.transport}:</span> {order.transport_mode}</div>
+                      <div>
+                        <span className="text-slate-400">{activeDoc === 'quotation' ? lang.fields.validity : lang.fields.blNo}:</span>{' '}
+                        {activeDoc === 'quotation' ? `${order.validity_days} Days` : order.bl_no || '-'}
+                      </div>
+                      <div className="col-span-2"><span className="text-slate-400">{lang.fields.paymentTerms}:</span> {order.payment_terms}</div>
+                      <div className="col-span-2"><span className="text-slate-400">{lang.fields.deliveryTime}:</span> {order.delivery_time}</div>
+                    </div>
+                  </div>
+
+                  {/* Items Table — Adapts per Document Type */}
+                  <div className="mt-4 overflow-hidden rounded-lg border" style={{ borderColor: theme.border }}>
+                    {activeDoc === 'pl' ? (
+                      /* Packing List Columns */
+                      <table className="w-full text-[11px]">
+                        <thead>
+                          <tr style={{ backgroundColor: theme.primary, color: '#ffffff' }}>
+                            <th className="px-2.5 py-2 text-left">{lang.fields.itemNo}</th>
+                            <th className="px-2.5 py-2 text-left">{lang.fields.sku}</th>
+                            <th className="px-2.5 py-2 text-left">{lang.fields.description}</th>
+                            <th className="px-2.5 py-2 text-left">{lang.fields.packing}</th>
+                            <th className="px-2.5 py-2 text-right">{lang.fields.qty}</th>
+                            <th className="px-2.5 py-2 text-right">{lang.fields.packages}</th>
+                            <th className="px-2.5 py-2 text-right">{lang.fields.netWeight}</th>
+                            <th className="px-2.5 py-2 text-right">{lang.fields.grossWeight}</th>
+                            <th className="px-2.5 py-2 text-right">{lang.fields.volume}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {items.map((it, i) => (
+                            <tr key={i}>
+                              <td className="px-2.5 py-2">{i + 1}</td>
+                              <td className="px-2.5 py-2 font-mono font-medium">{it.sku}</td>
+                              <td className="px-2.5 py-2">
+                                <div className="font-semibold text-slate-900">{it.name_en}</div>
+                                <div className="text-[10px] text-slate-500">{it.specs}</div>
+                              </td>
+                              <td className="px-2.5 py-2">{it.packing_type}</td>
+                              <td className="px-2.5 py-2 text-right">{it.quantity} {it.unit}</td>
+                              <td className="px-2.5 py-2 text-right">{it.packages}</td>
+                              <td className="px-2.5 py-2 text-right">{(it.nw_unit * it.quantity).toLocaleString()}</td>
+                              <td className="px-2.5 py-2 text-right">{(it.gw_unit * it.quantity).toLocaleString()}</td>
+                              <td className="px-2.5 py-2 text-right">{(it.cbm_unit * it.quantity).toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="font-bold" style={{ backgroundColor: theme.primaryLight, color: theme.textAccent }}>
+                            <td colSpan={4} className="px-2.5 py-2 text-right">{lang.fields.totalSummary}</td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalQty}</td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalPackages}</td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalNw.toLocaleString()}</td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalGw.toLocaleString()}</td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalCbm.toFixed(2)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    ) : activeDoc === 'customs' ? (
+                      /* Customs Declaration Columns */
+                      <table className="w-full text-[11px]">
+                        <thead>
+                          <tr style={{ backgroundColor: theme.primary, color: '#ffffff' }}>
+                            <th className="px-2.5 py-2 text-left">项号</th>
+                            <th className="px-2.5 py-2 text-left">商品编号 (HS)</th>
+                            <th className="px-2.5 py-2 text-left">中文品名 / 规范申报要素</th>
+                            <th className="px-2.5 py-2 text-right">数量及单位</th>
+                            <th className="px-2.5 py-2 text-right">单价 ({order.currency})</th>
+                            <th className="px-2.5 py-2 text-right">总价 ({order.currency})</th>
+                            <th className="px-2.5 py-2 text-right">净重(kg)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {items.map((it, i) => (
+                            <tr key={i}>
+                              <td className="px-2.5 py-2">{i + 1}</td>
+                              <td className="px-2.5 py-2 font-mono font-bold">{it.hs_code || '-'}</td>
+                              <td className="px-2.5 py-2">
+                                <div className="font-semibold text-slate-900">{it.name_cn || it.name_en}</div>
+                                <div className="text-[10px] text-slate-500 font-mono">{it.customs_elements || it.specs}</div>
+                              </td>
+                              <td className="px-2.5 py-2 text-right">{it.quantity} {it.unit}</td>
+                              <td className="px-2.5 py-2 text-right">{Number(it.unit_price).toLocaleString()}</td>
+                              <td className="px-2.5 py-2 text-right font-semibold">{Number(it.quantity * it.unit_price).toLocaleString()}</td>
+                              <td className="px-2.5 py-2 text-right">{(it.nw_unit * it.quantity).toLocaleString()}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="font-bold" style={{ backgroundColor: theme.primaryLight, color: theme.textAccent }}>
+                            <td colSpan={3} className="px-2.5 py-2">
+                              境内发货人海关编码: {company?.customs_code} | 监管方式: 一般贸易 (0110) | 总件数: {totals.totalPackages} | 总毛重: {totals.totalGw} kg
+                            </td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalQty}</td>
+                            <td className="px-2.5 py-2 text-right">合计</td>
+                            <td className="px-2.5 py-2 text-right">{fmtMoney(totals.grandTotal)}</td>
+                            <td className="px-2.5 py-2 text-right">{totals.totalNw.toLocaleString()}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    ) : (
+                      /* Quotation / PI / SC / CI Commercial Table */
+                      <table className="w-full text-[11px]">
+                        <thead>
+                          <tr style={{ backgroundColor: theme.primary, color: '#ffffff' }}>
+                            <th className="px-2.5 py-2 text-left w-8">{lang.fields.itemNo}</th>
+                            <th className="px-2.5 py-2 text-left w-24">{lang.fields.sku}</th>
+                            <th className="px-2.5 py-2 text-left">{lang.fields.description}</th>
+                            {activeDoc === 'ci' && <th className="px-2.5 py-2 text-left w-24">{lang.fields.hsCode}</th>}
+                            <th className="px-2.5 py-2 text-right w-16">{lang.fields.qty}</th>
+                            <th className="px-2.5 py-2 text-right w-24">{lang.fields.unitPrice}</th>
+                            <th className="px-2.5 py-2 text-right w-28">{lang.fields.amount}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {items.map((it, i) => (
+                            <tr key={i}>
+                              <td className="px-2.5 py-2">{i + 1}</td>
+                              <td className="px-2.5 py-2 font-mono font-semibold text-slate-700">{it.sku}</td>
+                              <td className="px-2.5 py-2">
+                                <div className="font-semibold text-slate-900">{it.name_en}</div>
+                                {it.specs && <div className="text-[10px] text-slate-500 mt-0.5">{it.specs}</div>}
+                              </td>
+                              {activeDoc === 'ci' && <td className="px-2.5 py-2 font-mono text-[10px]">{it.hs_code}</td>}
+                              <td className="px-2.5 py-2 text-right whitespace-nowrap">{it.quantity} {it.unit}</td>
+                              <td className="px-2.5 py-2 text-right whitespace-nowrap">{Number(it.unit_price).toLocaleString()}</td>
+                              <td className="px-2.5 py-2 text-right font-semibold whitespace-nowrap">
+                                {Number(it.quantity * it.unit_price).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+
+                  {/* Financial Totals (for Commercial Docs) */}
+                  {activeDoc !== 'pl' && activeDoc !== 'customs' && (
+                    <div className="mt-4 flex flex-wrap justify-between items-start gap-4">
+                      <div className="flex-1 min-w-[220px] space-y-2">
+                        <div className="p-2.5 rounded-lg border text-[11px]" style={{ backgroundColor: theme.primaryLight, borderColor: theme.border }}>
+                          <span className="font-bold" style={{ color: theme.textAccent }}>{lang.fields.amountInWords}: </span>
+                          <span className="font-mono font-semibold">{numberToEnglishWords(totals.grandTotal, order.currency)}</span>
+                        </div>
+                        {order.shipping_marks && (
+                          <div className="text-[11px] text-slate-600">
+                            <span className="font-semibold">{lang.fields.shippingMarks}: </span>
+                            <span className="whitespace-pre-line">{order.shipping_marks}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="w-64 space-y-1 text-[11px]">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">{lang.fields.subtotal}:</span>
+                          <span className="font-medium">{fmtMoney(totals.subtotal)}</span>
+                        </div>
+                        {Number(order.freight_cost) > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">{lang.fields.freight}:</span>
+                            <span>{fmtMoney(order.freight_cost)}</span>
+                          </div>
+                        )}
+                        {Number(order.insurance_cost) > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">{lang.fields.insurance}:</span>
+                            <span>{fmtMoney(order.insurance_cost)}</span>
+                          </div>
+                        )}
+                        {Number(order.discount) > 0 && (
+                          <div className="flex justify-between text-rose-600">
+                            <span>{lang.fields.discount}:</span>
+                            <span>- {fmtMoney(order.discount)}</span>
+                          </div>
+                        )}
+                        <div
+                          className="flex justify-between pt-2 mt-1 border-t-2 text-sm font-extrabold"
+                          style={{ borderColor: theme.primary, color: theme.textAccent }}
+                        >
+                          <span>{lang.fields.grandTotal}:</span>
+                          <span>{fmtMoney(totals.grandTotal)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Bank Info for PI / SC / CI */}
+                  {(activeDoc === 'pi' || activeDoc === 'sc' || activeDoc === 'ci') && company?.bank_account && (
+                    <div className="mt-4 p-3 rounded-lg border border-slate-200 bg-slate-50/70 text-[11px]">
+                      <div className="font-bold mb-1" style={{ color: theme.primary }}>{lang.fields.bankDetails}</div>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
+                        <div>Beneficiary: <b>{company.bank_beneficiary}</b></div>
+                        <div>Bank Name: <b>{company.bank_name}</b></div>
+                        <div>Account No.: <b className="font-mono">{company.bank_account}</b></div>
+                        <div>SWIFT Code: <b className="font-mono">{company.bank_swift}</b></div>
+                        <div className="col-span-2 text-slate-500">Bank Address: {company.bank_address}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Terms & Warranty */}
+                  <div className="mt-4 text-[11px] text-slate-600 space-y-1 border-t border-slate-200 pt-3">
+                    <div className="font-bold text-slate-800">{lang.fields.termsNotes}</div>
+                    {company?.default_warranty && (
+                      <div><b>{lang.fields.warranty}:</b> {company.default_warranty}</div>
+                    )}
+                    {company?.default_terms && (
+                      <div className="whitespace-pre-line text-[10px] text-slate-500">{company.default_terms}</div>
+                    )}
+                    {order.notes && <div className="text-slate-800 font-medium pt-1">Remark: {order.notes}</div>}
+                  </div>
+
+                  {/* Signature Area */}
+                  <div className="mt-8 grid grid-cols-2 gap-10 pt-2">
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-600">{lang.fields.sellerSig}</div>
+                      <div className="mt-8 border-b border-slate-400 pb-1 font-bold text-xs" style={{ color: theme.primary }}>
+                        {company?.name_en}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-600">{lang.fields.buyerSig}</div>
+                      <div className="mt-8 border-b border-slate-400 pb-1 font-bold text-xs text-slate-700">
+                        {order.buyer_company || ' '}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

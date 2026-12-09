@@ -1,0 +1,368 @@
+import React, { useEffect, useState } from 'react';
+import { Plus, Search, Pencil, Trash2, X, Zap, Package } from 'lucide-react';
+import { api } from '../api';
+import type { Product } from '../types';
+
+const EMPTY_PRODUCT: Partial<Product> = {
+  sku: '',
+  name_en: '',
+  name_cn: '',
+  category: 'Silent Generator',
+  power_kva: '',
+  power_kw: '',
+  engine_brand: '',
+  alternator_brand: '',
+  voltage_freq: '400/230V, 50Hz',
+  unit: 'SET',
+  unit_price: 0,
+  hs_code: '8502110000',
+  customs_elements: '',
+  packing_type: 'Plywood Case',
+  dimension_mm: '',
+  cbm: 0,
+  net_weight: 0,
+  gross_weight: 0,
+  image_url: '',
+  specs: '',
+};
+
+export const Products: React.FC = () => {
+  const [list, setList] = useState<Product[]>([]);
+  const [search, setSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
+
+  const load = async (q = search) => {
+    setList(await api.getProducts(q));
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing.sku?.trim() || !editing.name_en?.trim()) return;
+    if (editing.id) {
+      await api.updateProduct(editing.id, editing);
+    } else {
+      await api.createProduct(editing);
+    }
+    setModalOpen(false);
+    setEditing(EMPTY_PRODUCT);
+    await load();
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm('确认删除该机型/选配件？')) return;
+    await api.deleteProduct(id);
+    await load();
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">发电机机型与选配件库</h1>
+          <p className="text-sm text-slate-500 mt-1">统一维护功率、发动机/电球配置、HS 编码、报关要素及单台尺寸重量（报价/装箱单自动带出）</p>
+        </div>
+        <button
+          onClick={() => {
+            setEditing(EMPTY_PRODUCT);
+            setModalOpen(true);
+          }}
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          新增机型 / 选配件
+        </button>
+      </div>
+
+      <div className="relative max-w-md">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            load(e.target.value);
+          }}
+          placeholder="搜索型号、功率(如50kVA)、发动机品牌(Cummins/Perkins)..."
+          className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {list.map((p) => (
+          <div key={p.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{p.sku}</span>
+                  <span className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700">{p.category}</span>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg font-bold text-slate-900">${Number(p.unit_price).toLocaleString()}</div>
+                  <div className="text-[11px] text-slate-400">/ {p.unit}</div>
+                </div>
+              </div>
+
+              <h3 className="mt-3 font-semibold text-slate-900">{p.name_en}</h3>
+              {p.name_cn && <p className="text-xs text-slate-500 mt-0.5">{p.name_cn}</p>}
+
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-lg p-3">
+                <div className="flex items-center gap-1.5 text-slate-700">
+                  <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>{p.power_kva || '-'} / {p.power_kw || '-'}</span>
+                </div>
+                <div className="text-slate-600 truncate" title={p.voltage_freq}>{p.voltage_freq}</div>
+                <div className="text-slate-600 truncate" title={p.engine_brand}>发动机: {p.engine_brand || '-'}</div>
+                <div className="text-slate-600 truncate" title={p.alternator_brand}>电球: {p.alternator_brand || '-'}</div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <Package className="w-3.5 h-3.5 text-slate-400" />
+                  {p.cbm} CBM
+                </span>
+                <span>净/毛重: {p.net_weight}/{p.gross_weight} kg</span>
+                <span>HS: {p.hs_code || '-'}</span>
+              </div>
+              {p.specs && <p className="mt-2 text-xs text-slate-400 line-clamp-2">{p.specs}</p>}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  setEditing(p);
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" /> 编辑
+              </button>
+              <button
+                onClick={() => handleDelete(p.id)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-red-100 text-red-600 hover:bg-red-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> 删除
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-3xl w-full shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">{editing.id ? '编辑机型 / 选配件' : '新增发电机机型 / 选配件'}</h3>
+              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSave} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">型号 / SKU *</label>
+                  <input
+                    required
+                    value={editing.sku || ''}
+                    onChange={(e) => setEditing({ ...editing, sku: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">分类</label>
+                  <select
+                    value={editing.category || 'Silent Generator'}
+                    onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+                  >
+                    <option value="Silent Generator">静音型柴油发电机</option>
+                    <option value="Open Type">开架式柴油发电机</option>
+                    <option value="Mobile Trailer">移动拖车式发电机</option>
+                    <option value="Container Type">集装箱式发电机</option>
+                    <option value="Accessory">选配件 (ATS/油箱/滤芯)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">基准单价 (USD)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editing.unit_price ?? 0}
+                    onChange={(e) => setEditing({ ...editing, unit_price: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">英文品名 (用于外贸单证) *</label>
+                  <input
+                    required
+                    value={editing.name_en || ''}
+                    onChange={(e) => setEditing({ ...editing, name_en: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">中文品名 (用于报关单)</label>
+                  <input
+                    value={editing.name_cn || ''}
+                    onChange={(e) => setEditing({ ...editing, name_cn: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">功率 (kVA)</label>
+                  <input
+                    value={editing.power_kva || ''}
+                    onChange={(e) => setEditing({ ...editing, power_kva: e.target.value })}
+                    placeholder="如 50kVA"
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">功率 (kW)</label>
+                  <input
+                    value={editing.power_kw || ''}
+                    onChange={(e) => setEditing({ ...editing, power_kw: e.target.value })}
+                    placeholder="如 40kW"
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">电压 / 频率</label>
+                  <input
+                    value={editing.voltage_freq || ''}
+                    onChange={(e) => setEditing({ ...editing, voltage_freq: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">发动机品牌及型号</label>
+                  <input
+                    value={editing.engine_brand || ''}
+                    onChange={(e) => setEditing({ ...editing, engine_brand: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">电球品牌及型号</label>
+                  <input
+                    value={editing.alternator_brand || ''}
+                    onChange={(e) => setEditing({ ...editing, alternator_brand: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">HS 编码</label>
+                  <input
+                    value={editing.hs_code || ''}
+                    onChange={(e) => setEditing({ ...editing, hs_code: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">包装方式</label>
+                  <input
+                    value={editing.packing_type || ''}
+                    onChange={(e) => setEditing({ ...editing, packing_type: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">尺寸 (mm)</label>
+                  <input
+                    value={editing.dimension_mm || ''}
+                    onChange={(e) => setEditing({ ...editing, dimension_mm: e.target.value })}
+                    placeholder="2350x1050x1350"
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">单台体积 (CBM)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editing.cbm ?? 0}
+                    onChange={(e) => setEditing({ ...editing, cbm: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">净重 N.W. (kg)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editing.net_weight ?? 0}
+                    onChange={(e) => setEditing({ ...editing, net_weight: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">毛重 G.W. (kg)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editing.gross_weight ?? 0}
+                    onChange={(e) => setEditing({ ...editing, gross_weight: Number(e.target.value) })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">计量单位</label>
+                  <input
+                    value={editing.unit || 'SET'}
+                    onChange={(e) => setEditing({ ...editing, unit: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">报关规范申报要素（用于出口报关单）</label>
+                  <input
+                    value={editing.customs_elements || ''}
+                    onChange={(e) => setEditing({ ...editing, customs_elements: e.target.value })}
+                    placeholder="如：4|3|柴油发电用|50kVA|CUMMINS|PM-50SC"
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">详细技术规格描述（打印在报价单/PI/合同中）</label>
+                  <textarea
+                    rows={2}
+                    value={editing.specs || ''}
+                    onChange={(e) => setEditing({ ...editing, specs: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-sm rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  保存机型
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
