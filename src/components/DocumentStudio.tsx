@@ -12,10 +12,13 @@ import {
   Edit3,
   Eye,
   Ship,
+  Scale,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from '../api';
 import { DOC_THEMES, getDocTheme } from '../data/themes';
 import { DOC_LANGUAGES, getDocLang, numberToEnglishWords, recommendContainer } from '../data/docI18n';
+import { CONTRACT_TEMPLATES, getContractTemplate, parseCustomClauses, type ContractClause } from '../data/contractTemplates';
 import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
 
 type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
@@ -70,6 +73,8 @@ function makeEmptyOrder(): Order {
     balance_paid: 0,
     theme_id: 'classic-blue',
     doc_lang: 'en',
+    contract_template: 'standard-tt',
+    contract_clauses: '',
     notes: '',
     items: [],
   };
@@ -84,6 +89,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
   const [viewMode, setViewMode] = useState<'split' | 'edit' | 'preview'>('split');
   const [saving, setSaving] = useState(false);
   const [savedTip, setSavedTip] = useState(false);
+  const [editingClauses, setEditingClauses] = useState(false);
 
   useEffect(() => {
     Promise.all([api.getCompany(), api.getCustomers(), api.getProducts()]).then(([comp, custs, prods]) => {
@@ -121,6 +127,36 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
 
   const theme = getDocTheme(order.theme_id);
   const lang = getDocLang(order.doc_lang);
+  const contractTpl = getContractTemplate(order.contract_template);
+  const customClauses = useMemo(() => parseCustomClauses(order.contract_clauses), [order.contract_clauses]);
+  const activeClauses: ContractClause[] = useMemo(() => {
+    if (contractTpl.id === 'compact') return [];
+    return customClauses || contractTpl.buildClauses(order, company);
+  }, [contractTpl, customClauses, order, company]);
+
+  const handleSelectContractTemplate = (tplId: string) => {
+    setOrder({ ...order, contract_template: tplId, contract_clauses: '' });
+    setEditingClauses(false);
+  };
+
+  const handleUpdateClause = (idx: number, patch: Partial<ContractClause>) => {
+    const base = activeClauses.map((c, i) => (i === idx ? { ...c, ...patch } : c));
+    setOrder({ ...order, contract_clauses: JSON.stringify(base) });
+  };
+
+  const handleAddClause = () => {
+    const base = [...activeClauses, { title: `Article ${activeClauses.length + 1}. Additional Terms`, body: '' }];
+    setOrder({ ...order, contract_clauses: JSON.stringify(base) });
+  };
+
+  const handleRemoveClause = (idx: number) => {
+    const base = activeClauses.filter((_, i) => i !== idx);
+    setOrder({ ...order, contract_clauses: JSON.stringify(base) });
+  };
+
+  const handleResetClauses = () => {
+    setOrder({ ...order, contract_clauses: '' });
+  };
 
   const derivedDocNo = (tab: DocTab) => {
     const base = order.doc_no || 'GT-NEW';
@@ -724,6 +760,89 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
               })}
             </div>
 
+            {/* Formal Sales Contract Template Bar (Only shown on SC tab, hidden in Print) */}
+            {activeDoc === 'sc' && (
+              <div className="no-print bg-white rounded-xl border border-blue-200 p-3 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Scale className="w-4 h-4 text-blue-600" />
+                    <span className="text-xs font-bold text-slate-900">发电机出口正式合同模板</span>
+                    <select
+                      value={contractTpl.id}
+                      onChange={(e) => handleSelectContractTemplate(e.target.value)}
+                      className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium text-slate-800 cursor-pointer"
+                    >
+                      {CONTRACT_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {contractTpl.id !== 'compact' && (
+                    <div className="flex items-center gap-2">
+                      {customClauses && (
+                        <button
+                          onClick={handleResetClauses}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" /> 恢复模板默认
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setEditingClauses((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                          editingClauses
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                        }`}
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        {editingClauses ? '收起条款编辑' : '自定义微调条款'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">{contractTpl.desc}</div>
+
+                {editingClauses && contractTpl.id !== 'compact' && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                    {activeClauses.map((clause, idx) => (
+                      <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <input
+                            value={clause.title}
+                            onChange={(e) => handleUpdateClause(idx, { title: e.target.value })}
+                            className="flex-1 text-xs font-semibold bg-white border border-slate-200 rounded px-2 py-1"
+                          />
+                          <button
+                            onClick={() => handleRemoveClause(idx)}
+                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            title="删除该条款"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <textarea
+                          rows={3}
+                          value={clause.body}
+                          onChange={(e) => handleUpdateClause(idx, { body: e.target.value })}
+                          className="w-full text-xs bg-white border border-slate-200 rounded p-2 leading-relaxed"
+                        />
+                      </div>
+                    ))}
+                    <button
+                      onClick={handleAddClause}
+                      className="w-full py-1.5 text-xs font-medium text-blue-600 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 cursor-pointer"
+                    >
+                      + 新增自定义合同条款
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* A4 Printable Sheet */}
             <div
               dir={lang.dir || 'ltr'}
@@ -847,6 +966,13 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                       <div className="col-span-2"><span className="text-slate-400">{lang.fields.deliveryTime}:</span> {order.delivery_time}</div>
                     </div>
                   </div>
+
+                  {/* Formal Sales Contract Preamble */}
+                  {activeDoc === 'sc' && contractTpl.id !== 'compact' && (
+                    <div className="mt-4 text-[11px] text-slate-700 leading-relaxed whitespace-pre-line bg-slate-50/70 p-3 rounded-lg border border-slate-200">
+                      {contractTpl.preamble(order, company)}
+                    </div>
+                  )}
 
                   {/* Items Table — Adapts per Document Type */}
                   <div className="mt-4 overflow-hidden rounded-lg border" style={{ borderColor: theme.border }}>
@@ -1025,7 +1151,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
 
                   {/* Bank Info for PI / SC / CI */}
                   {(activeDoc === 'pi' || activeDoc === 'sc' || activeDoc === 'ci') && company?.bank_account && (
-                    <div className="mt-4 p-3 rounded-lg border border-slate-200 bg-slate-50/70 text-[11px]">
+                    <div className="print-avoid-break mt-4 p-3 rounded-lg border border-slate-200 bg-slate-50/70 text-[11px]">
                       <div className="font-bold mb-1" style={{ color: theme.primary }}>{lang.fields.bankDetails}</div>
                       <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
                         <div>Beneficiary: <b>{company.bank_beneficiary}</b></div>
@@ -1037,31 +1163,59 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                     </div>
                   )}
 
-                  {/* Terms & Warranty */}
-                  <div className="mt-4 text-[11px] text-slate-600 space-y-1 border-t border-slate-200 pt-3">
-                    <div className="font-bold text-slate-800">{lang.fields.termsNotes}</div>
-                    {company?.default_warranty && (
-                      <div><b>{lang.fields.warranty}:</b> {company.default_warranty}</div>
-                    )}
-                    {company?.default_terms && (
-                      <div className="whitespace-pre-line text-[10px] text-slate-500">{company.default_terms}</div>
-                    )}
-                    {order.notes && <div className="text-slate-800 font-medium pt-1">Remark: {order.notes}</div>}
-                  </div>
+                  {/* Formal Legal Clauses for Sales Contract (SC) */}
+                  {activeDoc === 'sc' && activeClauses.length > 0 ? (
+                    <div className="mt-5 space-y-3 border-t-2 pt-4" style={{ borderColor: theme.border }}>
+                      <div className="text-xs font-extrabold uppercase tracking-wide" style={{ color: theme.textAccent }}>
+                        {contractTpl.id === 'bilingual-zh-en'
+                          ? '合同条款与条件 / TERMS AND CONDITIONS OF CONTRACT'
+                          : 'TERMS AND CONDITIONS OF THIS CONTRACT'}
+                      </div>
+                      {activeClauses.map((clause, idx) => (
+                        <div key={idx} className="print-avoid-break text-[11px] leading-relaxed">
+                          <div className="font-bold text-slate-900">{clause.title}</div>
+                          <div className="text-slate-700 whitespace-pre-line mt-0.5 pl-2 border-l-2" style={{ borderColor: theme.border }}>
+                            {clause.body}
+                          </div>
+                        </div>
+                      ))}
+                      {order.notes && (
+                        <div className="print-avoid-break text-[11px] text-slate-800 bg-amber-50/60 border border-amber-200 rounded-md p-2.5">
+                          <b>Special Remarks / 特别约定: </b>{order.notes}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    /* Terms & Warranty (for QT / PI / CI / PL / Compact SC) */
+                    <div className="print-avoid-break mt-4 text-[11px] text-slate-600 space-y-1 border-t border-slate-200 pt-3">
+                      <div className="font-bold text-slate-800">{lang.fields.termsNotes}</div>
+                      {company?.default_warranty && (
+                        <div><b>{lang.fields.warranty}:</b> {company.default_warranty}</div>
+                      )}
+                      {company?.default_terms && (
+                        <div className="whitespace-pre-line text-[10px] text-slate-500">{company.default_terms}</div>
+                      )}
+                      {order.notes && <div className="text-slate-800 font-medium pt-1">Remark: {order.notes}</div>}
+                    </div>
+                  )}
 
                   {/* Signature Area */}
-                  <div className="mt-8 grid grid-cols-2 gap-10 pt-2">
+                  <div className="print-avoid-break mt-8 grid grid-cols-2 gap-10 pt-3">
                     <div>
                       <div className="text-[11px] font-semibold text-slate-600">{lang.fields.sellerSig}</div>
-                      <div className="mt-8 border-b border-slate-400 pb-1 font-bold text-xs" style={{ color: theme.primary }}>
+                      <div className="text-[10px] text-slate-400">Authorized Signature &amp; Company Stamp</div>
+                      <div className="mt-10 border-b border-slate-400 pb-1 font-bold text-xs" style={{ color: theme.primary }}>
                         {company?.name_en}
                       </div>
+                      <div className="mt-1 text-[10px] text-slate-400">Date: {docDate}</div>
                     </div>
                     <div>
                       <div className="text-[11px] font-semibold text-slate-600">{lang.fields.buyerSig}</div>
-                      <div className="mt-8 border-b border-slate-400 pb-1 font-bold text-xs text-slate-700">
+                      <div className="text-[10px] text-slate-400">Authorized Signature &amp; Company Stamp</div>
+                      <div className="mt-10 border-b border-slate-400 pb-1 font-bold text-xs text-slate-700">
                         {order.buyer_company || ' '}
                       </div>
+                      <div className="mt-1 text-[10px] text-slate-400">Date: ____________________</div>
                     </div>
                   </div>
                 </>

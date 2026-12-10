@@ -37,4 +37,9 @@
     max-width: none !important;
     border-radius: 0 !important;
   }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }

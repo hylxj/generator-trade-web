@@ -121,6 +121,8 @@ db.exec(`
     balance_paid REAL NOT NULL DEFAULT 0,
     theme_id TEXT NOT NULL DEFAULT 'classic-blue',
     doc_lang TEXT NOT NULL DEFAULT 'en',
+    contract_template TEXT NOT NULL DEFAULT 'standard-tt',
+    contract_clauses TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -151,6 +153,16 @@ db.exec(`
 `);
 
 export function seedInitialData() {
+  // Safe migration for existing SQLite databases
+  const cols = db.prepare('PRAGMA table_info(orders)').all() as { name: string }[];
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('contract_template')) {
+    db.exec("ALTER TABLE orders ADD COLUMN contract_template TEXT NOT NULL DEFAULT 'standard-tt'");
+  }
+  if (!colNames.has('contract_clauses')) {
+    db.exec("ALTER TABLE orders ADD COLUMN contract_clauses TEXT NOT NULL DEFAULT ''");
+  }
+
   const companyExists = db.prepare('SELECT id FROM company_profile WHERE id = 1').get();
   if (!companyExists) {
     db.prepare(`

@@ -130,6 +130,8 @@ export interface Order {
   balance_paid: number;
   theme_id: string;
   doc_lang: string;
+  contract_template?: string;
+  contract_clauses?: string;
   notes: string;
   items?: OrderItem[];
   item_count?: number;

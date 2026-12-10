@@ -304,8 +304,8 @@ app.post('/api/orders', (req, res) => {
         port_of_loading, port_of_discharge, transport_mode, payment_terms, delivery_time,
         validity_days, shipping_marks, bl_no, vessel_voyage, etd, eta,
         freight_cost, insurance_cost, discount, total_amount, deposit_paid, balance_paid,
-        theme_id, doc_lang, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        theme_id, doc_lang, contract_template, contract_clauses, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       docNo,
       b.customer_id ? Number(b.customer_id) : null,
@@ -320,7 +320,8 @@ app.post('/api/orders', (req, res) => {
       b.bl_no || '', b.vessel_voyage || '', b.etd || '', b.eta || '',
       Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
       totalAmount, Number(b.deposit_paid || 0), Number(b.balance_paid || 0),
-      b.theme_id || 'classic-blue', b.doc_lang || 'en', b.notes || ''
+      b.theme_id || 'classic-blue', b.doc_lang || 'en',
+      b.contract_template || 'standard-tt', b.contract_clauses || '', b.notes || ''
     );
     const orderId = Number(info.lastInsertRowid);
     saveOrderItems(orderId, items);
@@ -347,7 +348,7 @@ app.put('/api/orders/:id', (req, res) => {
         port_of_loading = ?, port_of_discharge = ?, transport_mode = ?, payment_terms = ?, delivery_time = ?,
         validity_days = ?, shipping_marks = ?, bl_no = ?, vessel_voyage = ?, etd = ?, eta = ?,
         freight_cost = ?, insurance_cost = ?, discount = ?, total_amount = ?, deposit_paid = ?, balance_paid = ?,
-        theme_id = ?, doc_lang = ?, notes = ?,
+        theme_id = ?, doc_lang = ?, contract_template = ?, contract_clauses = ?, notes = ?,
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `).run(
@@ -362,7 +363,8 @@ app.put('/api/orders/:id', (req, res) => {
       b.bl_no || '', b.vessel_voyage || '', b.etd || '', b.eta || '',
       Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
       totalAmount, Number(b.deposit_paid || 0), Number(b.balance_paid || 0),
-      b.theme_id || 'classic-blue', b.doc_lang || 'en', b.notes || '', id
+      b.theme_id || 'classic-blue', b.doc_lang || 'en',
+      b.contract_template || 'standard-tt', b.contract_clauses || '', b.notes || '', id
     );
     saveOrderItems(id, items);
     db.exec('COMMIT');
@@ -385,14 +387,15 @@ app.post('/api/orders/:id/duplicate', (req, res) => {
         buyer_address, buyer_country, buyer_tax_id, status, incoterm, currency,
         port_of_loading, port_of_discharge, transport_mode, payment_terms, delivery_time,
         validity_days, shipping_marks, freight_cost, insurance_cost, discount,
-        total_amount, deposit_paid, balance_paid, theme_id, doc_lang, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
+        total_amount, deposit_paid, balance_paid, theme_id, doc_lang, contract_template, contract_clauses, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)
     `).run(
       newDocNo, src.customer_id, src.buyer_company, src.buyer_contact, src.buyer_email, src.buyer_phone,
       src.buyer_address, src.buyer_country, src.buyer_tax_id, src.incoterm, src.currency,
       src.port_of_loading, src.port_of_discharge, src.transport_mode, src.payment_terms, src.delivery_time,
       src.validity_days, src.shipping_marks, src.freight_cost, src.insurance_cost, src.discount,
-      src.total_amount, src.theme_id, src.doc_lang, src.notes
+      src.total_amount, src.theme_id, src.doc_lang,
+      src.contract_template || 'standard-tt', src.contract_clauses || '', src.notes
     );
     const newId = Number(info.lastInsertRowid);
     saveOrderItems(newId, src.items);
