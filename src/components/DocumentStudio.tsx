@@ -27,6 +27,7 @@ import { DOC_LANGUAGES, getDocLang, numberToEnglishWords } from '../data/docI18n
 import { CONTRACT_TEMPLATES, getContractTemplate, parseCustomClauses, type ContractClause } from '../data/contractTemplates';
 import { buildOutreachTemplate, evaluateContainer, exportOrderToExcel, parseInquiryText } from '../utils/tradeTools';
 import { OrderExtrasPanel } from './OrderExtrasPanel';
+import { ContractAnnexes } from './ContractAnnexes';
 import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
 
 type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
@@ -82,7 +83,7 @@ function makeEmptyOrder(): Order {
     balance_paid: 0,
     theme_id: 'classic-blue',
     doc_lang: 'en',
-    contract_template: 'standard-tt',
+    contract_template: 'full-en',
     contract_clauses: '',
     notes: '',
     items: [],
@@ -1345,6 +1346,17 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
                         <div className="print-avoid-break text-[11px] text-slate-800 bg-amber-50/60 border border-amber-200 rounded-md p-2.5">
                           <b>Special Remarks / 特别约定: </b>{order.notes}
                         </div>
+                      )}
+
+                      {contractTpl.hasFullAnnexes && (
+                        <ContractAnnexes
+                          lang={contractTpl.annexLang || 'en'}
+                          order={order}
+                          company={company}
+                          grandTotal={totals.grandTotal}
+                          theme={theme}
+                          docDate={docDate}
+                        />
                       )}
                     </div>
                   ) : (
