@@ -64,6 +64,8 @@ export function App() {
     return <Login onSuccess={(u) => setUser(u)} />;
   }
 
+  const isAdmin = user.role !== 'sales';
+
   const openNewOrder = () => {
     setEditingOrderId(null);
     setTab('studio');
@@ -170,16 +172,17 @@ export function App() {
             />
           )}
           {tab === 'customers' && <Customers />}
-          {tab === 'products' && <Products />}
-          {tab === 'orders' && <Orders onNewOrder={openNewOrder} onOpenDocs={openOrderDocs} />}
+          {tab === 'products' && <Products isAdmin={isAdmin} />}
+          {tab === 'orders' && <Orders isAdmin={isAdmin} onNewOrder={openNewOrder} onOpenDocs={openOrderDocs} />}
           {tab === 'studio' && (
             <DocumentStudio
               orderId={editingOrderId}
+              isAdmin={isAdmin}
               onBack={() => setTab('orders')}
               onSaved={(saved) => setEditingOrderId(saved.id)}
             />
           )}
-          {tab === 'settings' && <Settings />}
+          {tab === 'settings' && <Settings isAdmin={isAdmin} />}
         </main>
       </div>
     </div>

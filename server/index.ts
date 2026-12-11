@@ -1,8 +1,9 @@
 import express from 'express';
 import cors from 'cors';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, dbPath } from './db.js';
+import { db, dbPath, uploadsDir } from './db.js';
 import { hashPassword, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
 
 declare global {
@@ -18,7 +19,18 @@ const PORT = Number(process.env.PORT || 8602);
 const HOST = process.env.HOST || '127.0.0.1';
 
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
+
+function isAdmin(req: express.Request): boolean {
+  return req.user?.role === 'admin';
+}
+
+function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!isAdmin(req)) {
+    return res.status(403).json({ error: '仅管理员可执行此操作' });
+  }
+  next();
+}
 
 // Health check (public)
 app.get('/api/health', (_req, res) => {
@@ -28,14 +40,19 @@ app.get('/api/health', (_req, res) => {
 // Login (public)
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body || {};
-  const user = db.prepare('SELECT id, username, password_hash, display_name FROM users WHERE username = ?').get(String(username || '').trim()) as any;
+  const user = db
+    .prepare('SELECT id, username, password_hash, display_name, role, active FROM users WHERE username = ?')
+    .get(String(username || '').trim()) as any;
   if (!user || !verifyPassword(String(password || ''), user.password_hash)) {
     return res.status(401).json({ error: '用户名或密码错误' });
+  }
+  if (!user.active) {
+    return res.status(403).json({ error: '该账号已被停用，请联系管理员' });
   }
   const token = signToken(user);
   res.json({
     token,
-    user: { id: user.id, username: user.username, display_name: user.display_name },
+    user: { id: user.id, username: user.username, display_name: user.display_name, role: user.role },
   });
 });
 
@@ -69,18 +86,62 @@ app.post('/api/auth/change-password', (req, res) => {
   res.json({ ok: true });
 });
 
-// Database backup (.db binary & readable .json)
-app.get('/api/system/backup', (_req, res) => {
+// Team Users Management (Admin only)
+app.get('/api/users', requireAdmin, (_req, res) => {
+  const rows = db.prepare('SELECT id, username, display_name, role, active, created_at FROM users ORDER BY id ASC').all();
+  res.json(rows);
+});
+
+app.post('/api/users', requireAdmin, (req, res) => {
+  const { username, password, display_name, role } = req.body || {};
+  const uname = String(username || '').trim();
+  if (!uname || !password || String(password).length < 6) {
+    return res.status(400).json({ error: '用户名不能为空且密码不少于 6 位' });
+  }
+  try {
+    const info = db
+      .prepare('INSERT INTO users (username, password_hash, display_name, role, active) VALUES (?, ?, ?, ?, 1)')
+      .run(uname, hashPassword(String(password)), String(display_name || uname), role === 'admin' ? 'admin' : 'sales');
+    res.status(201).json(db.prepare('SELECT id, username, display_name, role, active, created_at FROM users WHERE id = ?').get(info.lastInsertRowid));
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message?.includes('UNIQUE') ? '用户名已存在' : err?.message || '创建失败' });
+  }
+});
+
+app.put('/api/users/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const { display_name, role, active, new_password } = req.body || {};
+  if (id === req.user!.uid && active === 0) {
+    return res.status(400).json({ error: '不能停用当前登录的管理员账号' });
+  }
+  if (display_name !== undefined || role !== undefined || active !== undefined) {
+    const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
+    if (!existing) return res.status(404).json({ error: '用户不存在' });
+    db.prepare('UPDATE users SET display_name = ?, role = ?, active = ? WHERE id = ?').run(
+      display_name !== undefined ? String(display_name) : existing.display_name,
+      role === 'admin' || role === 'sales' ? role : existing.role,
+      active !== undefined ? (active ? 1 : 0) : existing.active,
+      id
+    );
+  }
+  if (new_password && String(new_password).length >= 6) {
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(new_password)), id);
+  }
+  res.json(db.prepare('SELECT id, username, display_name, role, active, created_at FROM users WHERE id = ?').get(id));
+});
+
+// Database backup (Admin only)
+app.get('/api/system/backup', requireAdmin, (_req, res) => {
   try {
     db.exec('PRAGMA wal_checkpoint(FULL)');
   } catch {
-    // ignore checkpoint warning
+    // ignore
   }
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
   res.download(dbPath, `gentrade-backup-${ts}.db`);
 });
 
-app.get('/api/system/export-json', (_req, res) => {
+app.get('/api/system/export-json', requireAdmin, (_req, res) => {
   const payload = {
     exported_at: new Date().toISOString(),
     company: db.prepare('SELECT * FROM company_profile WHERE id = 1').get(),
@@ -89,31 +150,46 @@ app.get('/api/system/export-json', (_req, res) => {
     products: db.prepare('SELECT * FROM products ORDER BY id ASC').all(),
     orders: db.prepare('SELECT * FROM orders ORDER BY id ASC').all(),
     order_items: db.prepare('SELECT * FROM order_items ORDER BY id ASC').all(),
+    order_payments: db.prepare('SELECT * FROM order_payments ORDER BY id ASC').all(),
   };
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
   res.setHeader('Content-Disposition', `attachment; filename="gentrade-data-${ts}.json"`);
   res.json(payload);
 });
 
-// Dashboard stats
-app.get('/api/dashboard', (_req, res) => {
-  const customerCount = (db.prepare('SELECT COUNT(*) as c FROM customers').get() as { c: number }).c;
+// Dashboard stats (scoped by role)
+app.get('/api/dashboard', (req, res) => {
+  const admin = isAdmin(req);
+  const uid = req.user!.uid;
+
+  const customerCount = (
+    admin
+      ? db.prepare('SELECT COUNT(*) as c FROM customers').get()
+      : db.prepare('SELECT COUNT(*) as c FROM customers WHERE owner_id = ?').get(uid)
+  ) as { c: number };
+
   const productCount = (db.prepare('SELECT COUNT(*) as c FROM products').get() as { c: number }).c;
-  const orderStats = db.prepare(`
-    SELECT
-      COUNT(*) as total_orders,
-      SUM(CASE WHEN status IN ('pi_confirmed','in_production','shipped') THEN 1 ELSE 0 END) as active_orders,
-      COALESCE(SUM(total_amount), 0) as total_amount,
-      COALESCE(SUM(deposit_paid + balance_paid), 0) as total_received,
-      COALESCE(SUM(CASE WHEN status IN ('pi_confirmed','in_production','shipped') THEN (total_amount - deposit_paid - balance_paid) ELSE 0 END), 0) as pending_balance
-    FROM orders
-  `).get();
 
-  const recentOrders = db.prepare(`
-    SELECT * FROM orders ORDER BY updated_at DESC, id DESC LIMIT 6
-  `).all();
+  const orderWhere = admin ? '' : 'WHERE owner_id = ?';
+  const orderParams = admin ? [] : [uid];
 
-  res.json({ customerCount, productCount, orderStats, recentOrders });
+  const orderStats = db
+    .prepare(`
+      SELECT
+        COUNT(*) as total_orders,
+        SUM(CASE WHEN status IN ('pi_confirmed','in_production','shipped') THEN 1 ELSE 0 END) as active_orders,
+        COALESCE(SUM(total_amount), 0) as total_amount,
+        COALESCE(SUM(deposit_paid + balance_paid), 0) as total_received,
+        COALESCE(SUM(CASE WHEN status IN ('pi_confirmed','in_production','shipped') THEN (total_amount - deposit_paid - balance_paid) ELSE 0 END), 0) as pending_balance
+      FROM orders ${orderWhere}
+    `)
+    .get(...orderParams);
+
+  const recentOrders = db
+    .prepare(`SELECT * FROM orders ${orderWhere} ORDER BY updated_at DESC, id DESC LIMIT 6`)
+    .all(...orderParams);
+
+  res.json({ customerCount: customerCount.c, productCount, orderStats, recentOrders });
 });
 
 // Company profile
@@ -122,7 +198,7 @@ app.get('/api/company', (_req, res) => {
   res.json(row || {});
 });
 
-app.put('/api/company', (req, res) => {
+app.put('/api/company', requireAdmin, (req, res) => {
   const b = req.body;
   db.prepare(`
     UPDATE company_profile SET
@@ -141,25 +217,32 @@ app.put('/api/company', (req, res) => {
   res.json(db.prepare('SELECT * FROM company_profile WHERE id = 1').get());
 });
 
-// Customers CRUD
+// Customers CRUD (role scoped)
 app.get('/api/customers', (req, res) => {
   const q = String(req.query.q || '').trim();
-  const rows = q
-    ? db.prepare(`
-        SELECT c.*,
-          (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) as order_count,
-          (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.customer_id = c.id) as total_order_amount
-        FROM customers c
-        WHERE c.company_name LIKE ? OR c.contact_name LIKE ? OR c.country LIKE ? OR c.email LIKE ?
-        ORDER BY c.updated_at DESC, c.id DESC
-      `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
-    : db.prepare(`
-        SELECT c.*,
-          (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) as order_count,
-          (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.customer_id = c.id) as total_order_amount
-        FROM customers c
-        ORDER BY c.updated_at DESC, c.id DESC
-      `).all();
+  const admin = isAdmin(req);
+  const uid = req.user!.uid;
+  const where: string[] = [];
+  const params: any[] = [];
+  if (!admin) {
+    where.push('c.owner_id = ?');
+    params.push(uid);
+  }
+  if (q) {
+    where.push('(c.company_name LIKE ? OR c.contact_name LIKE ? OR c.country LIKE ? OR c.email LIKE ?)');
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = db
+    .prepare(`
+      SELECT c.*,
+        (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) as order_count,
+        (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.customer_id = c.id) as total_order_amount
+      FROM customers c
+      ${whereSql}
+      ORDER BY c.updated_at DESC, c.id DESC
+    `)
+    .all(...params);
   res.json(rows);
 });
 
@@ -168,18 +251,22 @@ app.post('/api/customers', (req, res) => {
   const info = db.prepare(`
     INSERT INTO customers (
       company_name, country, contact_name, email, phone, whatsapp, tax_id,
-      address, port_of_discharge, currency, level, source, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      address, port_of_discharge, currency, level, source, notes, owner_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     b.company_name || '', b.country || '', b.contact_name || '', b.email || '', b.phone || '',
     b.whatsapp || '', b.tax_id || '', b.address || '', b.port_of_discharge || '',
-    b.currency || 'USD', b.level || 'B', b.source || 'Alibaba', b.notes || ''
+    b.currency || 'USD', b.level || 'B', b.source || 'Alibaba', b.notes || '', req.user!.uid
   );
   res.status(201).json(db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid));
 });
 
 app.put('/api/customers/:id', (req, res) => {
   const id = Number(req.params.id);
+  const existing = db.prepare('SELECT owner_id FROM customers WHERE id = ?').get(id) as any;
+  if (!existing) return res.status(404).json({ error: '客户不存在' });
+  if (!isAdmin(req) && existing.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权修改他人客户' });
+
   const b = req.body;
   db.prepare(`
     UPDATE customers SET
@@ -196,7 +283,11 @@ app.put('/api/customers/:id', (req, res) => {
 });
 
 app.delete('/api/customers/:id', (req, res) => {
-  db.prepare('DELETE FROM customers WHERE id = ?').run(Number(req.params.id));
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT owner_id FROM customers WHERE id = ?').get(id) as any;
+  if (!existing) return res.status(404).json({ error: '客户不存在' });
+  if (!isAdmin(req) && existing.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权删除他人客户' });
+  db.prepare('DELETE FROM customers WHERE id = ?').run(id);
   res.json({ ok: true });
 });
 
@@ -213,16 +304,22 @@ app.post('/api/customers/:id/followups', (req, res) => {
   res.status(201).json(db.prepare('SELECT * FROM customer_followups WHERE id = ?').get(info.lastInsertRowid));
 });
 
-// Products CRUD
+// Products CRUD (hide cost_cny for sales role)
 app.get('/api/products', (req, res) => {
   const q = String(req.query.q || '').trim();
-  const rows = q
-    ? db.prepare(`
-        SELECT * FROM products
-        WHERE sku LIKE ? OR name_en LIKE ? OR name_cn LIKE ? OR engine_brand LIKE ? OR power_kva LIKE ?
-        ORDER BY id DESC
-      `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
-    : db.prepare('SELECT * FROM products ORDER BY id DESC').all();
+  const rows = (
+    q
+      ? db.prepare(`
+          SELECT * FROM products
+          WHERE sku LIKE ? OR name_en LIKE ? OR name_cn LIKE ? OR engine_brand LIKE ? OR power_kva LIKE ?
+          ORDER BY id DESC
+        `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
+      : db.prepare('SELECT * FROM products ORDER BY id DESC').all()
+  ) as any[];
+
+  if (!isAdmin(req)) {
+    return res.json(rows.map(({ cost_cny: _c, ...rest }) => rest));
+  }
   res.json(rows);
 });
 
@@ -232,14 +329,16 @@ app.post('/api/products', (req, res) => {
     const info = db.prepare(`
       INSERT INTO products (
         sku, name_en, name_cn, category, power_kva, power_kw, engine_brand, alternator_brand,
-        voltage_freq, unit, unit_price, hs_code, customs_elements, packing_type,
+        voltage_freq, unit, unit_price, cost_cny, rebate_rate, hs_code, customs_elements, packing_type,
         dimension_mm, cbm, net_weight, gross_weight, image_url, specs
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       b.sku || `PM-${Date.now().toString().slice(-4)}`,
       b.name_en || '', b.name_cn || '', b.category || 'Silent Generator',
       b.power_kva || '', b.power_kw || '', b.engine_brand || '', b.alternator_brand || '',
       b.voltage_freq || '400/230V, 50Hz', b.unit || 'SET', Number(b.unit_price || 0),
+      isAdmin(req) ? Number(b.cost_cny || 0) : 0,
+      Number(b.rebate_rate ?? 13),
       b.hs_code || '8502110000', b.customs_elements || '', b.packing_type || 'Plywood Case',
       b.dimension_mm || '', Number(b.cbm || 0), Number(b.net_weight || 0), Number(b.gross_weight || 0),
       b.image_url || '', b.specs || ''
@@ -253,11 +352,13 @@ app.post('/api/products', (req, res) => {
 app.put('/api/products/:id', (req, res) => {
   const id = Number(req.params.id);
   const b = req.body;
+  const existing = db.prepare('SELECT cost_cny FROM products WHERE id = ?').get(id) as any;
   try {
     db.prepare(`
       UPDATE products SET
         sku = ?, name_en = ?, name_cn = ?, category = ?, power_kva = ?, power_kw = ?,
         engine_brand = ?, alternator_brand = ?, voltage_freq = ?, unit = ?, unit_price = ?,
+        cost_cny = ?, rebate_rate = ?,
         hs_code = ?, customs_elements = ?, packing_type = ?, dimension_mm = ?, cbm = ?,
         net_weight = ?, gross_weight = ?, image_url = ?, specs = ?,
         updated_at = datetime('now', 'localtime')
@@ -266,6 +367,8 @@ app.put('/api/products/:id', (req, res) => {
       b.sku || '', b.name_en || '', b.name_cn || '', b.category || 'Silent Generator',
       b.power_kva || '', b.power_kw || '', b.engine_brand || '', b.alternator_brand || '',
       b.voltage_freq || '400/230V, 50Hz', b.unit || 'SET', Number(b.unit_price || 0),
+      isAdmin(req) ? Number(b.cost_cny || 0) : Number(existing?.cost_cny || 0),
+      Number(b.rebate_rate ?? 13),
       b.hs_code || '', b.customs_elements || '', b.packing_type || 'Plywood Case',
       b.dimension_mm || '', Number(b.cbm || 0), Number(b.net_weight || 0), Number(b.gross_weight || 0),
       b.image_url || '', b.specs || '', id
@@ -291,20 +394,25 @@ function generateDocNo(): string {
   return `${prefix}${String(seq).padStart(3, '0')}`;
 }
 
-function getOrderWithItems(id: number) {
-  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+function getOrderWithItems(id: number, includeCost = true) {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as any;
   if (!order) return null;
-  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY sort_order ASC, id ASC').all(id);
+  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY sort_order ASC, id ASC').all(id) as any[];
+  if (!includeCost) {
+    const safeItems = items.map(({ cost_cny: _c, ...rest }) => rest);
+    const { domestic_cost_cny: _d, ...safeOrder } = order;
+    return { ...safeOrder, items: safeItems };
+  }
   return { ...order, items };
 }
 
-function saveOrderItems(orderId: number, items: any[]) {
+function saveOrderItems(orderId: number, items: any[], allowCost = true) {
   db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
   const stmt = db.prepare(`
     INSERT INTO order_items (
       order_id, product_id, sku, name_en, name_cn, specs, hs_code, customs_elements, image_url,
-      quantity, unit, unit_price, amount, packing_type, packages, cbm_unit, nw_unit, gw_unit, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      quantity, unit, unit_price, amount, packing_type, packages, cbm_unit, nw_unit, gw_unit, cost_cny, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   (items || []).forEach((it, idx) => {
     const qty = Number(it.quantity || 0);
@@ -329,6 +437,7 @@ function saveOrderItems(orderId: number, items: any[]) {
       Number(it.cbm_unit || 0),
       Number(it.nw_unit || 0),
       Number(it.gw_unit || 0),
+      allowCost ? Number(it.cost_cny || 0) : 0,
       idx + 1
     );
   });
@@ -339,11 +448,32 @@ function calcTotal(items: any[], freight: number, insurance: number, discount: n
   return Number((subtotal + Number(freight || 0) + Number(insurance || 0) - Number(discount || 0)).toFixed(2));
 }
 
+function syncOrderPaymentsTotal(orderId: number) {
+  const sums = db
+    .prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN pay_type = 'deposit' THEN amount ELSE 0 END), 0) as dep,
+        COALESCE(SUM(CASE WHEN pay_type != 'deposit' THEN amount ELSE 0 END), 0) as bal
+      FROM order_payments WHERE order_id = ?
+    `)
+    .get(orderId) as { dep: number; bal: number };
+  db.prepare('UPDATE orders SET deposit_paid = ?, balance_paid = ?, updated_at = datetime(\'now\', \'localtime\') WHERE id = ?').run(
+    Number(sums.dep.toFixed(2)),
+    Number(sums.bal.toFixed(2)),
+    orderId
+  );
+}
+
 app.get('/api/orders', (req, res) => {
   const q = String(req.query.q || '').trim();
   const status = String(req.query.status || '').trim();
+  const admin = isAdmin(req);
   let sql = 'SELECT * FROM orders WHERE 1=1';
   const params: any[] = [];
+  if (!admin) {
+    sql += ' AND owner_id = ?';
+    params.push(req.user!.uid);
+  }
   if (q) {
     sql += ' AND (doc_no LIKE ? OR buyer_company LIKE ? OR buyer_country LIKE ? OR bl_no LIKE ?)';
     params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
@@ -355,16 +485,37 @@ app.get('/api/orders', (req, res) => {
   sql += ' ORDER BY updated_at DESC, id DESC';
   const rows = db.prepare(sql).all(...params) as any[];
   const itemSummaryStmt = db.prepare(`
-    SELECT COUNT(*) as item_count, COALESCE(SUM(quantity), 0) as total_qty, COALESCE(SUM(cbm_unit * quantity), 0) as total_cbm
+    SELECT
+      COUNT(*) as item_count,
+      COALESCE(SUM(quantity), 0) as total_qty,
+      COALESCE(SUM(cbm_unit * quantity), 0) as total_cbm,
+      COALESCE(SUM(gw_unit * quantity), 0) as total_gw,
+      COALESCE(SUM(cost_cny * quantity), 0) as total_cost_cny
     FROM order_items WHERE order_id = ?
   `);
-  const enriched = rows.map((r) => ({ ...r, ...(itemSummaryStmt.get(r.id) as any) }));
+
+  const enriched = rows.map((r) => {
+    const s = itemSummaryStmt.get(r.id) as any;
+    const base = { ...r, item_count: s.item_count, total_qty: s.total_qty, total_cbm: s.total_cbm, total_gw: s.total_gw };
+    if (admin) {
+      const rate = Number(r.exchange_rate || 7.25);
+      const rebateRate = Number(r.rebate_rate ?? 13);
+      const revCny = Number(r.total_amount || 0) * rate;
+      const purchaseCny = Number(s.total_cost_cny || 0);
+      const rebateCny = (purchaseCny / 1.13) * (rebateRate / 100);
+      const profitCny = revCny - purchaseCny - Number(r.domestic_cost_cny || 0) + rebateCny;
+      return { ...base, total_cost_cny: purchaseCny, est_profit_cny: Number(profitCny.toFixed(0)) };
+    }
+    return base;
+  });
   res.json(enriched);
 });
 
 app.get('/api/orders/:id', (req, res) => {
-  const data = getOrderWithItems(Number(req.params.id));
+  const id = Number(req.params.id);
+  const data = getOrderWithItems(id, isAdmin(req));
   if (!data) return res.status(404).json({ error: 'Order not found' });
+  if (!isAdmin(req) && data.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权访问他人订单' });
   res.json(data);
 });
 
@@ -373,6 +524,7 @@ app.post('/api/orders', (req, res) => {
   const docNo = b.doc_no?.trim() || generateDocNo();
   const items = Array.isArray(b.items) ? b.items : [];
   const totalAmount = calcTotal(items, b.freight_cost, b.insurance_cost, b.discount);
+  const admin = isAdmin(req);
 
   try {
     db.exec('BEGIN');
@@ -383,8 +535,9 @@ app.post('/api/orders', (req, res) => {
         port_of_loading, port_of_discharge, transport_mode, payment_terms, delivery_time,
         validity_days, shipping_marks, bl_no, vessel_voyage, etd, eta,
         freight_cost, insurance_cost, discount, total_amount, deposit_paid, balance_paid,
-        theme_id, doc_lang, contract_template, contract_clauses, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        theme_id, doc_lang, contract_template, contract_clauses,
+        exchange_rate, domestic_cost_cny, rebate_rate, owner_id, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       docNo,
       b.customer_id ? Number(b.customer_id) : null,
@@ -400,12 +553,17 @@ app.post('/api/orders', (req, res) => {
       Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
       totalAmount, Number(b.deposit_paid || 0), Number(b.balance_paid || 0),
       b.theme_id || 'classic-blue', b.doc_lang || 'en',
-      b.contract_template || 'standard-tt', b.contract_clauses || '', b.notes || ''
+      b.contract_template || 'standard-tt', b.contract_clauses || '',
+      Number(b.exchange_rate || 7.25),
+      admin ? Number(b.domestic_cost_cny || 0) : 0,
+      Number(b.rebate_rate ?? 13),
+      req.user!.uid,
+      b.notes || ''
     );
     const orderId = Number(info.lastInsertRowid);
-    saveOrderItems(orderId, items);
+    saveOrderItems(orderId, items, admin);
     db.exec('COMMIT');
-    res.status(201).json(getOrderWithItems(orderId));
+    res.status(201).json(getOrderWithItems(orderId, admin));
   } catch (err: any) {
     db.exec('ROLLBACK');
     res.status(400).json({ error: err?.message || 'Failed to create order' });
@@ -414,6 +572,11 @@ app.post('/api/orders', (req, res) => {
 
 app.put('/api/orders/:id', (req, res) => {
   const id = Number(req.params.id);
+  const existing = db.prepare('SELECT owner_id, domestic_cost_cny FROM orders WHERE id = ?').get(id) as any;
+  if (!existing) return res.status(404).json({ error: 'Order not found' });
+  const admin = isAdmin(req);
+  if (!admin && existing.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权修改他人订单' });
+
   const b = req.body;
   const items = Array.isArray(b.items) ? b.items : [];
   const totalAmount = calcTotal(items, b.freight_cost, b.insurance_cost, b.discount);
@@ -427,7 +590,8 @@ app.put('/api/orders/:id', (req, res) => {
         port_of_loading = ?, port_of_discharge = ?, transport_mode = ?, payment_terms = ?, delivery_time = ?,
         validity_days = ?, shipping_marks = ?, bl_no = ?, vessel_voyage = ?, etd = ?, eta = ?,
         freight_cost = ?, insurance_cost = ?, discount = ?, total_amount = ?, deposit_paid = ?, balance_paid = ?,
-        theme_id = ?, doc_lang = ?, contract_template = ?, contract_clauses = ?, notes = ?,
+        theme_id = ?, doc_lang = ?, contract_template = ?, contract_clauses = ?,
+        exchange_rate = ?, domestic_cost_cny = ?, rebate_rate = ?, notes = ?,
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `).run(
@@ -443,11 +607,15 @@ app.put('/api/orders/:id', (req, res) => {
       Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
       totalAmount, Number(b.deposit_paid || 0), Number(b.balance_paid || 0),
       b.theme_id || 'classic-blue', b.doc_lang || 'en',
-      b.contract_template || 'standard-tt', b.contract_clauses || '', b.notes || '', id
+      b.contract_template || 'standard-tt', b.contract_clauses || '',
+      Number(b.exchange_rate || 7.25),
+      admin ? Number(b.domestic_cost_cny || 0) : Number(existing.domestic_cost_cny || 0),
+      Number(b.rebate_rate ?? 13),
+      b.notes || '', id
     );
-    saveOrderItems(id, items);
+    saveOrderItems(id, items, admin);
     db.exec('COMMIT');
-    res.json(getOrderWithItems(id));
+    res.json(getOrderWithItems(id, admin));
   } catch (err: any) {
     db.exec('ROLLBACK');
     res.status(400).json({ error: err?.message || 'Failed to update order' });
@@ -455,8 +623,9 @@ app.put('/api/orders/:id', (req, res) => {
 });
 
 app.post('/api/orders/:id/duplicate', (req, res) => {
-  const src = getOrderWithItems(Number(req.params.id)) as any;
+  const src = getOrderWithItems(Number(req.params.id), true) as any;
   if (!src) return res.status(404).json({ error: 'Order not found' });
+  if (!isAdmin(req) && src.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权复制他人订单' });
   const newDocNo = generateDocNo();
   try {
     db.exec('BEGIN');
@@ -466,20 +635,22 @@ app.post('/api/orders/:id/duplicate', (req, res) => {
         buyer_address, buyer_country, buyer_tax_id, status, incoterm, currency,
         port_of_loading, port_of_discharge, transport_mode, payment_terms, delivery_time,
         validity_days, shipping_marks, freight_cost, insurance_cost, discount,
-        total_amount, deposit_paid, balance_paid, theme_id, doc_lang, contract_template, contract_clauses, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)
+        total_amount, deposit_paid, balance_paid, theme_id, doc_lang, contract_template, contract_clauses,
+        exchange_rate, domestic_cost_cny, rebate_rate, owner_id, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       newDocNo, src.customer_id, src.buyer_company, src.buyer_contact, src.buyer_email, src.buyer_phone,
       src.buyer_address, src.buyer_country, src.buyer_tax_id, src.incoterm, src.currency,
       src.port_of_loading, src.port_of_discharge, src.transport_mode, src.payment_terms, src.delivery_time,
       src.validity_days, src.shipping_marks, src.freight_cost, src.insurance_cost, src.discount,
       src.total_amount, src.theme_id, src.doc_lang,
-      src.contract_template || 'standard-tt', src.contract_clauses || '', src.notes
+      src.contract_template || 'standard-tt', src.contract_clauses || '',
+      src.exchange_rate || 7.25, src.domestic_cost_cny || 0, src.rebate_rate ?? 13, req.user!.uid, src.notes
     );
     const newId = Number(info.lastInsertRowid);
-    saveOrderItems(newId, src.items);
+    saveOrderItems(newId, src.items, true);
     db.exec('COMMIT');
-    res.status(201).json(getOrderWithItems(newId));
+    res.status(201).json(getOrderWithItems(newId, isAdmin(req)));
   } catch (err: any) {
     db.exec('ROLLBACK');
     res.status(400).json({ error: err?.message || 'Duplicate failed' });
@@ -487,7 +658,98 @@ app.post('/api/orders/:id/duplicate', (req, res) => {
 });
 
 app.delete('/api/orders/:id', (req, res) => {
-  db.prepare('DELETE FROM orders WHERE id = ?').run(Number(req.params.id));
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT owner_id FROM orders WHERE id = ?').get(id) as any;
+  if (!existing) return res.status(404).json({ error: 'Order not found' });
+  if (!isAdmin(req) && existing.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权删除他人订单' });
+  db.prepare('DELETE FROM orders WHERE id = ?').run(id);
+  res.json({ ok: true });
+});
+
+// Order Payments Ledger
+app.get('/api/orders/:id/payments', (req, res) => {
+  const rows = db.prepare('SELECT * FROM order_payments WHERE order_id = ? ORDER BY pay_date DESC, id DESC').all(Number(req.params.id));
+  res.json(rows);
+});
+
+app.post('/api/orders/:id/payments', (req, res) => {
+  const orderId = Number(req.params.id);
+  const b = req.body;
+  const info = db.prepare(`
+    INSERT INTO order_payments (order_id, pay_type, pay_date, currency, amount, exchange_rate, bank_fee, reference_no, receipt_url, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    orderId,
+    b.pay_type || 'deposit',
+    b.pay_date || new Date().toISOString().slice(0, 10),
+    b.currency || 'USD',
+    Number(b.amount || 0),
+    Number(b.exchange_rate || 7.25),
+    Number(b.bank_fee || 0),
+    b.reference_no || '',
+    b.receipt_url || '',
+    b.notes || ''
+  );
+  syncOrderPaymentsTotal(orderId);
+  res.status(201).json(db.prepare('SELECT * FROM order_payments WHERE id = ?').get(info.lastInsertRowid));
+});
+
+app.delete('/api/orders/:id/payments/:pid', (req, res) => {
+  const orderId = Number(req.params.id);
+  db.prepare('DELETE FROM order_payments WHERE id = ? AND order_id = ?').run(Number(req.params.pid), orderId);
+  syncOrderPaymentsTotal(orderId);
+  res.json({ ok: true });
+});
+
+// Order Attachments Archive
+app.get('/api/orders/:id/attachments', (req, res) => {
+  const rows = db
+    .prepare('SELECT id, order_id, category, file_name, mime_type, file_size, notes, created_at FROM order_attachments WHERE order_id = ? ORDER BY id DESC')
+    .all(Number(req.params.id));
+  res.json(rows);
+});
+
+app.post('/api/orders/:id/attachments', (req, res) => {
+  const orderId = Number(req.params.id);
+  const { category, file_name, mime_type, data_base64, notes } = req.body || {};
+  if (!file_name || !data_base64) {
+    return res.status(400).json({ error: '缺少文件内容' });
+  }
+  const cleanBase64 = String(data_base64).includes(',') ? String(data_base64).split(',').pop()! : String(data_base64);
+  const buf = Buffer.from(cleanBase64, 'base64');
+  if (buf.length > 15 * 1024 * 1024) {
+    return res.status(400).json({ error: '单个附件不能超过 15MB' });
+  }
+  const ext = path.extname(String(file_name)).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 10);
+  const storedName = `${orderId}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
+  fs.writeFileSync(path.join(uploadsDir, storedName), buf);
+
+  const info = db
+    .prepare('INSERT INTO order_attachments (order_id, category, file_name, stored_name, mime_type, file_size, notes) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(orderId, category || 'Other', String(file_name), storedName, mime_type || 'application/octet-stream', buf.length, notes || '');
+
+  res.status(201).json(
+    db.prepare('SELECT id, order_id, category, file_name, mime_type, file_size, notes, created_at FROM order_attachments WHERE id = ?').get(info.lastInsertRowid)
+  );
+});
+
+app.get('/api/attachments/:attId/download', (req, res) => {
+  const att = db.prepare('SELECT * FROM order_attachments WHERE id = ?').get(Number(req.params.attId)) as any;
+  if (!att) return res.status(404).json({ error: '附件不存在' });
+  const filePath = path.join(uploadsDir, att.stored_name);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: '文件已丢失' });
+  res.download(filePath, att.file_name);
+});
+
+app.delete('/api/orders/:id/attachments/:attId', (req, res) => {
+  const att = db
+    .prepare('SELECT * FROM order_attachments WHERE id = ? AND order_id = ?')
+    .get(Number(req.params.attId), Number(req.params.id)) as any;
+  if (att) {
+    const filePath = path.join(uploadsDir, att.stored_name);
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    db.prepare('DELETE FROM order_attachments WHERE id = ?').run(att.id);
+  }
   res.json({ ok: true });
 });
 

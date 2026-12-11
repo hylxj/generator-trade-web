@@ -5,6 +5,8 @@ import { hashPassword } from './auth.js';
 
 const dataDir = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 fs.mkdirSync(dataDir, { recursive: true });
+export const uploadsDir = path.join(dataDir, 'uploads');
+fs.mkdirSync(uploadsDir, { recursive: true });
 
 export const dbPath = path.join(dataDir, 'trade.db');
 export const db = new DatabaseSync(dbPath);
@@ -42,6 +44,8 @@ db.exec(`
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL DEFAULT 'Admin',
+    role TEXT NOT NULL DEFAULT 'admin',
+    active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -158,24 +162,78 @@ db.exec(`
     cbm_unit REAL NOT NULL DEFAULT 0,
     nw_unit REAL NOT NULL DEFAULT 0,
     gw_unit REAL NOT NULL DEFAULT 0,
+    cost_cny REAL NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS order_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    pay_type TEXT NOT NULL DEFAULT 'deposit',
+    pay_date TEXT NOT NULL DEFAULT '',
+    currency TEXT NOT NULL DEFAULT 'USD',
+    amount REAL NOT NULL DEFAULT 0,
+    exchange_rate REAL NOT NULL DEFAULT 7.25,
+    bank_fee REAL NOT NULL DEFAULT 0,
+    reference_no TEXT NOT NULL DEFAULT '',
+    receipt_url TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS order_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    category TEXT NOT NULL DEFAULT 'Other',
+    file_name TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    file_size INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 `);
 
+function ensureColumn(table: string, col: string, ddl: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+  }
+}
+
 export function seedInitialData() {
-  // Safe migration for existing SQLite databases
-  const cols = db.prepare('PRAGMA table_info(orders)').all() as { name: string }[];
-  const colNames = new Set(cols.map((c) => c.name));
-  if (!colNames.has('contract_template')) {
-    db.exec("ALTER TABLE orders ADD COLUMN contract_template TEXT NOT NULL DEFAULT 'standard-tt'");
-  }
-  if (!colNames.has('contract_clauses')) {
-    db.exec("ALTER TABLE orders ADD COLUMN contract_clauses TEXT NOT NULL DEFAULT ''");
-  }
-  const compCols = db.prepare('PRAGMA table_info(company_profile)').all() as { name: string }[];
-  const compColNames = new Set(compCols.map((c) => c.name));
-  if (!compColNames.has('stamp_url')) {
-    db.exec("ALTER TABLE company_profile ADD COLUMN stamp_url TEXT NOT NULL DEFAULT ''");
+  // Safe migrations for existing SQLite databases
+  ensureColumn('orders', 'contract_template', "TEXT NOT NULL DEFAULT 'standard-tt'");
+  ensureColumn('orders', 'contract_clauses', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'exchange_rate', 'REAL NOT NULL DEFAULT 7.25');
+  ensureColumn('orders', 'domestic_cost_cny', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'rebate_rate', 'REAL NOT NULL DEFAULT 13');
+  ensureColumn('orders', 'owner_id', 'INTEGER NOT NULL DEFAULT 1');
+
+  ensureColumn('order_items', 'cost_cny', 'REAL NOT NULL DEFAULT 0');
+
+  ensureColumn('products', 'cost_cny', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('products', 'rebate_rate', 'REAL NOT NULL DEFAULT 13');
+
+  ensureColumn('customers', 'owner_id', 'INTEGER NOT NULL DEFAULT 1');
+
+  ensureColumn('users', 'role', "TEXT NOT NULL DEFAULT 'admin'");
+  ensureColumn('users', 'active', 'INTEGER NOT NULL DEFAULT 1');
+
+  ensureColumn('company_profile', 'stamp_url', "TEXT NOT NULL DEFAULT ''");
+
+  // Backfill demo cost_cny for initial generator products if still 0
+  const demoCosts: Record<string, number> = {
+    'PM-30S': 24500,
+    'PM-50SC': 42000,
+    'PM-100SP': 78000,
+    'PM-250SC': 132000,
+    'ACC-ATS100': 2100,
+    'ACC-SPKIT': 850,
+  };
+  for (const [sku, cost] of Object.entries(demoCosts)) {
+    db.prepare('UPDATE products SET cost_cny = ? WHERE sku = ? AND cost_cny = 0').run(cost, sku);
+    db.prepare('UPDATE order_items SET cost_cny = ? WHERE sku = ? AND cost_cny = 0').run(cost, sku);
   }
 
   const userCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;

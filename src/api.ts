@@ -1,4 +1,4 @@
-import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, Order, Product } from './types';
+import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, Order, OrderAttachment, OrderPayment, Product } from './types';
 
 const TOKEN_KEY = 'gentrade_auth_token';
 
@@ -105,4 +105,29 @@ export const api = {
     request<Order>(`/api/orders/${id}/duplicate`, { method: 'POST' }),
   deleteOrder: (id: number) =>
     request<{ ok: boolean }>(`/api/orders/${id}`, { method: 'DELETE' }),
+
+  // Team users (admin)
+  getUsers: () => request<AuthUser[]>('/api/users'),
+  createUser: (data: { username: string; password: string; display_name: string; role: 'admin' | 'sales' }) =>
+    request<AuthUser>('/api/users', { method: 'POST', body: JSON.stringify(data) }),
+  updateUser: (id: number, data: { display_name?: string; role?: 'admin' | 'sales'; active?: number; new_password?: string }) =>
+    request<AuthUser>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  // Order payments
+  getOrderPayments: (orderId: number) => request<OrderPayment[]>(`/api/orders/${orderId}/payments`),
+  addOrderPayment: (orderId: number, data: Partial<OrderPayment>) =>
+    request<OrderPayment>(`/api/orders/${orderId}/payments`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteOrderPayment: (orderId: number, paymentId: number) =>
+    request<{ ok: boolean }>(`/api/orders/${orderId}/payments/${paymentId}`, { method: 'DELETE' }),
+
+  // Order attachments
+  getOrderAttachments: (orderId: number) => request<OrderAttachment[]>(`/api/orders/${orderId}/attachments`),
+  uploadOrderAttachment: (
+    orderId: number,
+    data: { category: string; file_name: string; mime_type: string; data_base64: string; notes?: string }
+  ) =>
+    request<OrderAttachment>(`/api/orders/${orderId}/attachments`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteOrderAttachment: (orderId: number, attId: number) =>
+    request<{ ok: boolean }>(`/api/orders/${orderId}/attachments/${attId}`, { method: 'DELETE' }),
+  getAttachmentDownloadUrl: (attId: number) => `/api/attachments/${attId}/download?token=${encodeURIComponent(getAuthToken())}`,
 };

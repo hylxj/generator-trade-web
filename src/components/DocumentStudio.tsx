@@ -14,11 +14,19 @@ import {
   Ship,
   Scale,
   RotateCcw,
+  Mail,
+  FileSpreadsheet,
+  Sparkles,
+  AlertTriangle,
+  Copy,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
 import { DOC_THEMES, getDocTheme } from '../data/themes';
-import { DOC_LANGUAGES, getDocLang, numberToEnglishWords, recommendContainer } from '../data/docI18n';
+import { DOC_LANGUAGES, getDocLang, numberToEnglishWords } from '../data/docI18n';
 import { CONTRACT_TEMPLATES, getContractTemplate, parseCustomClauses, type ContractClause } from '../data/contractTemplates';
+import { buildOutreachTemplate, evaluateContainer, exportOrderToExcel, parseInquiryText } from '../utils/tradeTools';
+import { OrderExtrasPanel } from './OrderExtrasPanel';
 import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
 
 type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
@@ -35,6 +43,7 @@ const DOC_TABS: { id: DocTab; label: string; prefix: string }[] = [
 
 interface Props {
   orderId: number | null;
+  isAdmin: boolean;
   onBack: () => void;
   onSaved: (order: Order) => void;
 }
@@ -80,7 +89,7 @@ function makeEmptyOrder(): Order {
   };
 }
 
-export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) => {
+export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSaved }) => {
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -92,6 +101,15 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
   const [editingClauses, setEditingClauses] = useState(false);
   const [showStamp, setShowStamp] = useState(true);
   const [showPhotos, setShowPhotos] = useState(true);
+
+  // Modals: Inquiry Parser & Email/WA Outreach
+  const [inquiryModal, setInquiryModal] = useState(false);
+  const [inquiryText, setInquiryText] = useState('');
+  const [inquiryResultTip, setInquiryResultTip] = useState('');
+
+  const [emailModal, setEmailModal] = useState(false);
+  const [emailType, setEmailType] = useState<'email_quote' | 'whatsapp_quote' | 'email_pi'>('email_quote');
+  const [copiedTip, setCopiedTip] = useState(false);
 
   useEffect(() => {
     Promise.all([api.getCompany(), api.getCustomers(), api.getProducts()]).then(([comp, custs, prods]) => {
@@ -211,6 +229,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
       cbm_unit: p.cbm,
       nw_unit: p.net_weight,
       gw_unit: p.gross_weight,
+      cost_cny: p.cost_cny || 0,
     };
     setOrder({ ...order, items: [...items, newItem] });
   };
@@ -283,6 +302,37 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
     `${order.currency} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const docDate = (order.created_at || new Date().toISOString()).slice(0, 10);
+  const containerCheck = evaluateContainer(totals.totalCbm, totals.totalGw);
+
+  const handleApplyInquiry = () => {
+    const parsed = parseInquiryText(inquiryText, products);
+    setOrder((prev) => ({
+      ...prev,
+      buyer_company: parsed.buyer_company || prev.buyer_company,
+      buyer_contact: parsed.buyer_contact || prev.buyer_contact,
+      buyer_email: parsed.buyer_email || prev.buyer_email,
+      buyer_phone: parsed.buyer_phone || prev.buyer_phone,
+      incoterm: parsed.incoterm || prev.incoterm,
+      port_of_discharge: parsed.port_of_discharge || prev.port_of_discharge,
+      items: parsed.matchedItems.length > 0 ? [...(prev.items || []), ...parsed.matchedItems] : prev.items,
+    }));
+    setInquiryResultTip(parsed.summary);
+    setTimeout(() => {
+      setInquiryModal(false);
+      setInquiryResultTip('');
+    }, 900);
+  };
+
+  const outreachContent = useMemo(
+    () => buildOutreachTemplate(emailType, order, company, totals.grandTotal),
+    [emailType, order, company, totals.grandTotal]
+  );
+
+  const handleCopyOutreach = async () => {
+    await navigator.clipboard.writeText(outreachContent);
+    setCopiedTip(true);
+    setTimeout(() => setCopiedTip(false), 2000);
+  };
 
   return (
     <div className="space-y-4">
@@ -387,6 +437,30 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
               <CheckCircle2 className="w-4 h-4" /> 已保存
             </span>
           )}
+
+          <button
+            onClick={() => setInquiryModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            智能解析询盘
+          </button>
+
+          <button
+            onClick={() => setEmailModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            邮件 / WA 话术
+          </button>
+
+          <button
+            onClick={() => exportOrderToExcel(order, activeDoc === 'pl' ? 'packing' : 'commercial')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            导出 Excel
+          </button>
 
           <button
             onClick={handleSave}
@@ -699,7 +773,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                       placeholder="技术规格（功率/发动机/电球/电压频率）"
                       className="w-full border border-slate-200 rounded px-2 py-1 text-xs bg-white text-slate-600"
                     />
-                    <div className="grid grid-cols-4 gap-2 text-xs">
+                    <div className={`grid gap-2 text-xs ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'}`}>
                       <div>
                         <span className="text-[10px] text-slate-400">数量</span>
                         <input
@@ -718,6 +792,17 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                           className="w-full border border-slate-200 rounded px-2 py-1 bg-white"
                         />
                       </div>
+                      {isAdmin && (
+                        <div>
+                          <span className="text-[10px] text-amber-600">采购底价(¥)</span>
+                          <input
+                            type="number"
+                            value={it.cost_cny ?? 0}
+                            onChange={(e) => updateItem(idx, { cost_cny: Number(e.target.value) })}
+                            className="w-full border border-amber-200 rounded px-2 py-1 bg-amber-50/40"
+                          />
+                        </div>
+                      )}
                       <div>
                         <span className="text-[10px] text-slate-400">单台 CBM</span>
                         <input
@@ -747,17 +832,38 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                 )}
               </div>
 
-              {/* Container Summary */}
-              <div className="rounded-lg bg-slate-900 text-white p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="inline-flex items-center gap-1.5">
-                  <Ship className="w-4 h-4 text-sky-400" />
-                  总体积 <b>{totals.totalCbm.toFixed(2)} CBM</b> · 建议柜型: <b className="text-sky-300">{recommendContainer(totals.totalCbm)}</b>
+              {/* Container Dual Volume + Weight Check */}
+              <div className={`rounded-lg p-3 space-y-1.5 text-xs ${containerCheck.isOverweight ? 'bg-rose-950 text-white' : 'bg-slate-900 text-white'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5">
+                    <Ship className="w-4 h-4 text-sky-400" />
+                    总体积 <b>{totals.totalCbm.toFixed(2)} CBM</b> ({containerCheck.cbmUtilization}%) · 总毛重 <b>{(totals.totalGw / 1000).toFixed(2)}t</b> ({containerCheck.weightUtilization}%)
+                  </div>
+                  <div>
+                    建议柜型: <b className="text-sky-300">{containerCheck.recommendation}</b> · 总额 <b className="text-emerald-300">{fmtMoney(totals.grandTotal)}</b>
+                  </div>
                 </div>
-                <div>
-                  总毛重 <b>{totals.totalGw.toLocaleString()} kg</b> · 总额 <b className="text-emerald-300">{fmtMoney(totals.grandTotal)}</b>
-                </div>
+                {containerCheck.warning && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-amber-300 font-medium pt-1 border-t border-white/10">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    {containerCheck.warning}
+                  </div>
+                )}
               </div>
             </div>
+
+            {/* 4. Internal Profit / Payments / Attachments Panel */}
+            <OrderExtrasPanel
+              order={order}
+              isAdmin={isAdmin}
+              grandTotal={totals.grandTotal}
+              onChangeOrder={(patch) => setOrder((prev) => ({ ...prev, ...patch }))}
+              onPaymentsSynced={async () => {
+                if (!order.id) return;
+                const refreshed = await api.getOrder(order.id);
+                setOrder({ ...refreshed, items: refreshed.items || [] });
+              }}
+            />
           </div>
         )}
 
@@ -1287,6 +1393,106 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
           </div>
         )}
       </div>
+
+      {/* Modal 1: Smart Inquiry Parser */}
+      {inquiryModal && (
+        <div className="no-print fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-xl w-full shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2 font-semibold text-slate-900">
+                <Sparkles className="w-4 h-4 text-indigo-600" />
+                智能询盘解析（自动匹配发电机机型填单）
+              </div>
+              <button onClick={() => setInquiryModal(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-slate-500">
+                直接粘贴客户的英文询盘邮件或 WhatsApp 消息，系统会在本地自动识别买方公司、邮箱、电话、贸易术语、目的港以及功率（kVA/kW）并匹配你产品库中的发电机：
+              </p>
+              <textarea
+                rows={6}
+                value={inquiryText}
+                onChange={(e) => setInquiryText(e.target.value)}
+                placeholder="示例：Hi, I'm Ahmed from Al-Noor Energy LLC, please quote 2 units of 100kVA Perkins silent generator and ATS cabinet, CIF Lagos, email: ahmed@alnoor.com, phone +234-803-111-2233"
+                className="w-full border border-slate-200 rounded-lg p-3 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              {inquiryResultTip && (
+                <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 font-medium">
+                  已填入：{inquiryResultTip}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setInquiryModal(false)}
+                  className="px-4 py-2 text-xs rounded-lg border border-slate-200 text-slate-600 cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  onClick={handleApplyInquiry}
+                  disabled={!inquiryText.trim()}
+                  className="px-4 py-2 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
+                >
+                  立即解析并填入当前订单
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: English Email & WhatsApp Outreach Templates */}
+      {emailModal && (
+        <div className="no-print fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2 font-semibold text-slate-900">
+                <Mail className="w-4 h-4 text-emerald-600" />
+                一键生成英文报价邮件 / WhatsApp 话术
+              </div>
+              <button onClick={() => setEmailModal(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div className="flex gap-2">
+                {[
+                  { id: 'email_quote', label: '正式英文报价邮件' },
+                  { id: 'whatsapp_quote', label: 'WhatsApp 简短报价' },
+                  { id: 'email_pi', label: 'PI & 合同催付定金邮件' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => setEmailType(m.id as any)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      emailType === m.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                readOnly
+                rows={13}
+                value={outreachContent}
+                className="w-full border border-slate-200 rounded-lg p-3 text-xs font-mono leading-relaxed bg-slate-50 text-slate-800"
+              />
+              <div className="flex items-center justify-end gap-3">
+                {copiedTip && <span className="text-xs text-emerald-600 font-medium">已复制到剪贴板！</span>}
+                <button
+                  onClick={handleCopyOutreach}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" /> 一键复制全文
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

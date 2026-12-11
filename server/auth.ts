@@ -39,14 +39,16 @@ export interface TokenPayload {
   uid: number;
   username: string;
   display_name: string;
+  role: 'admin' | 'sales';
   exp: number;
 }
 
-export function signToken(user: { id: number; username: string; display_name: string }): string {
+export function signToken(user: { id: number; username: string; display_name: string; role?: string }): string {
   const payload: TokenPayload = {
     uid: user.id,
     username: user.username,
     display_name: user.display_name,
+    role: user.role === 'sales' ? 'sales' : 'admin',
     exp: Date.now() + TOKEN_TTL_MS,
   };
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');

@@ -26,6 +26,9 @@ export interface AuthUser {
   uid?: number;
   username: string;
   display_name: string;
+  role?: 'admin' | 'sales';
+  active?: number;
+  created_at?: string;
 }
 
 export interface Customer {
@@ -70,6 +73,8 @@ export interface Product {
   voltage_freq: string;
   unit: string;
   unit_price: number;
+  cost_cny?: number;
+  rebate_rate?: number;
   hs_code: string;
   customs_elements: string;
   packing_type: string;
@@ -101,6 +106,7 @@ export interface OrderItem {
   cbm_unit: number;
   nw_unit: number;
   gw_unit: number;
+  cost_cny?: number;
 }
 
 export type OrderStatus = 'draft' | 'quoted' | 'pi_confirmed' | 'in_production' | 'shipped' | 'completed';
@@ -140,13 +146,46 @@ export interface Order {
   doc_lang: string;
   contract_template?: string;
   contract_clauses?: string;
+  exchange_rate?: number;
+  domestic_cost_cny?: number;
+  rebate_rate?: number;
+  owner_id?: number;
   notes: string;
   items?: OrderItem[];
   item_count?: number;
   total_qty?: number;
   total_cbm?: number;
+  total_gw?: number;
+  total_cost_cny?: number;
+  est_profit_cny?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface OrderPayment {
+  id: number;
+  order_id: number;
+  pay_type: 'deposit' | 'balance' | 'other';
+  pay_date: string;
+  currency: string;
+  amount: number;
+  exchange_rate: number;
+  bank_fee: number;
+  reference_no: string;
+  receipt_url: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface OrderAttachment {
+  id: number;
+  order_id: number;
+  category: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  notes: string;
+  created_at: string;
 }
 
 export interface DashboardData {

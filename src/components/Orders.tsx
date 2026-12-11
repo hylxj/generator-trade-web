@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, FileText, Copy, Trash2, Ship, DollarSign } from 'lucide-react';
+import { Plus, Search, FileText, Copy, Trash2, Ship, DollarSign, AlertTriangle } from 'lucide-react';
 import { api } from '../api';
-import { recommendContainer } from '../data/docI18n';
+import { evaluateContainer } from '../utils/tradeTools';
 import type { Order } from '../types';
 
 interface Props {
+  isAdmin: boolean;
   onNewOrder: () => void;
   onOpenDocs: (orderId: number) => void;
 }
@@ -28,7 +29,7 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   completed: { label: '已完成', cls: 'bg-green-100 text-green-800' },
 };
 
-export const Orders: React.FC<Props> = ({ onNewOrder, onOpenDocs }) => {
+export const Orders: React.FC<Props> = ({ isAdmin, onNewOrder, onOpenDocs }) => {
   const [list, setList] = useState<Order[]>([]);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -122,6 +123,7 @@ export const Orders: React.FC<Props> = ({ onNewOrder, onOpenDocs }) => {
                 const st = STATUS_BADGE[o.status] || STATUS_BADGE.draft;
                 const received = Number(o.deposit_paid || 0) + Number(o.balance_paid || 0);
                 const pct = o.total_amount > 0 ? Math.min(100, Math.round((received / o.total_amount) * 100)) : 0;
+                const ctn = evaluateContainer(Number(o.total_cbm || 0), Number(o.total_gw || 0));
                 return (
                   <tr key={o.id} className="hover:bg-slate-50/80">
                     <td className="px-4 py-3.5">
@@ -137,15 +139,23 @@ export const Orders: React.FC<Props> = ({ onNewOrder, onOpenDocs }) => {
                     <td className="px-4 py-3.5 text-xs">
                       <div className="inline-flex items-center gap-1 text-slate-700 font-medium">
                         <Ship className="w-3.5 h-3.5 text-blue-500" />
-                        {Number(o.total_cbm || 0).toFixed(2)} CBM
+                        {Number(o.total_cbm || 0).toFixed(2)} CBM · {(Number(o.total_gw || 0) / 1000).toFixed(1)}t
                       </div>
-                      <div className="text-slate-400 mt-0.5">{recommendContainer(Number(o.total_cbm || 0))}</div>
+                      <div className={`mt-0.5 inline-flex items-center gap-1 ${ctn.isOverweight ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>
+                        {ctn.isOverweight && <AlertTriangle className="w-3 h-3" />}
+                        {ctn.recommendation}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900 inline-flex items-center gap-1">
                         <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
                         {o.currency} {Number(o.total_amount).toLocaleString()}
                       </div>
+                      {isAdmin && typeof o.est_profit_cny === 'number' && (
+                        <div className={`text-[11px] font-medium ${o.est_profit_cny >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          预估毛利: ¥{o.est_profit_cny.toLocaleString()}
+                        </div>
+                      )}
                       <div className="mt-1 flex items-center gap-2">
                         <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} />
