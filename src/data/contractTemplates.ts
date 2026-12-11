@@ -37,7 +37,7 @@ export const CONTRACT_TEMPLATES: ContractTemplateMeta[] = [
     hasFullAnnexes: true,
     annexLang: 'en',
     preamble: (order, company) =>
-      `THIS INTERNATIONAL SALES CONTRACT FOR DIESEL GENERATOR SETS ("Contract") is entered into by and between:\nSeller (Exporter): ${company?.name_en || 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.'} (Unified Social Credit Code: ${company?.tax_id || '-'})\nBuyer (Importer): ${order.buyer_company || 'THE BUYER'} (Country/Region: ${order.buyer_country || '-'}, Reg./Tax ID: ${order.buyer_tax_id || '-'})\nTrade Terms: ${order.incoterm} ${order.incoterm === 'FOB' || order.incoterm === 'EXW' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading}, Incoterms® 2020.`,
+      `THIS INTERNATIONAL SALES CONTRACT FOR DIESEL GENERATOR SETS ("Contract") is entered into by and between:\nSeller (Exporter): ${company?.name_en || 'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.'} (Unified Social Credit Code: ${company?.tax_id || '-'})\nBuyer (Importer): ${order.buyer_company || 'THE BUYER'} (Country/Region: ${order.buyer_country || '-'}, Reg./Tax ID: ${order.buyer_tax_id || '-'})\nTrade Terms: ${order.incoterm} ${order.incoterm === 'FOB' || order.incoterm === 'EXW' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading}, Incoterms® 2020.`,
     buildClauses: (order, company) => {
       const total = Number(order.total_amount || 0);
       const portTerm = `${order.incoterm} ${order.incoterm === 'FOB' || order.incoterm === 'EXW' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading}, Incoterms® 2020`;
@@ -125,7 +125,7 @@ export const CONTRACT_TEMPLATES: ContractTemplateMeta[] = [
     hasFullAnnexes: true,
     annexLang: 'zh',
     preamble: (order, company) =>
-      `本《柴油发电机组国际货物销售合同》由以下双方于中华人民共和国依法订立：\n卖方（出口方）：${company?.name_cn || company?.name_en || '鼎钢卓越有限公司'}（统一社会信用代码：${company?.tax_id || '—'}）\n买方（进口方）：${order.buyer_company || '—'}（国家/地区：${order.buyer_country || '—'}；注册号/税号：${order.buyer_tax_id || '—'}）\n贸易术语：${order.incoterm} ${order.incoterm === 'FOB' || order.incoterm === 'EXW' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading}，Incoterms® 2020。`,
+      `本《柴油发电机组国际货物销售合同》由以下双方于中华人民共和国依法订立：\n卖方（出口方）：${company?.name_cn || company?.name_en || '成都鼎钢卓越科技有限公司'}（统一社会信用代码：${company?.tax_id || '—'}）\n买方（进口方）：${order.buyer_company || '—'}（国家/地区：${order.buyer_country || '—'}；注册号/税号：${order.buyer_tax_id || '—'}）\n贸易术语：${order.incoterm} ${order.incoterm === 'FOB' || order.incoterm === 'EXW' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading}，Incoterms® 2020。`,
     buildClauses: (order, company) => {
       const total = Number(order.total_amount || 0);
       const portTerm = `${order.incoterm} ${order.incoterm === 'FOB' || order.incoterm === 'EXW' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading}，Incoterms® 2020`;

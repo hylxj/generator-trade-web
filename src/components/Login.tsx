@@ -34,11 +34,11 @@ export const Login: React.FC<Props> = ({ onSuccess }) => {
         <div className="bg-white px-7 pt-6 pb-4 border-b border-slate-100 text-center">
           <img
             src="/company-logo.jpg"
-            alt="鼎钢卓越有限公司"
+            alt="成都鼎钢卓越科技有限公司"
             className="h-24 mx-auto object-contain"
           />
-          <div className="mt-2 text-xs text-slate-500 font-medium">
-            外贸客户订单与全套出口单证管理系统
+          <div className="mt-2 text-xs text-slate-600 font-semibold">
+            成都鼎钢卓越科技有限公司 · 外贸订单与全套出口单证系统
           </div>
         </div>
 

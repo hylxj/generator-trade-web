@@ -93,8 +93,8 @@ export function App() {
             <Zap className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-sm font-bold text-white leading-tight">GenTrade Pro</div>
-            <div className="text-[11px] text-slate-400">发电机外贸与单证</div>
+            <div className="text-sm font-bold text-white leading-tight">鼎钢卓越外贸</div>
+            <div className="text-[11px] text-slate-400">成都鼎钢卓越科技</div>
           </div>
         </div>
 
@@ -140,7 +140,7 @@ export function App() {
         {/* Mobile Top Nav */}
         <header className="no-print md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2">
           <div className="font-bold text-sm flex items-center gap-2 shrink-0">
-            <Zap className="w-4 h-4 text-blue-400" /> GenTrade Pro
+            <Zap className="w-4 h-4 text-blue-400" /> 鼎钢卓越外贸
           </div>
           <div className="flex gap-1 overflow-x-auto">
             {navItems.map((item) => (

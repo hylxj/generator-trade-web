@@ -88,7 +88,7 @@ export function buildOutreachTemplate(
   grandTotal: number
 ): string {
   const buyerName = order.buyer_contact || 'Sir/Madam';
-  const sellerName = company?.name_en || 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.';
+  const sellerName = company?.name_en || 'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.';
   const items = order.items || [];
   const itemLines = items
     .map(

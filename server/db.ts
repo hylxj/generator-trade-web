@@ -135,7 +135,7 @@ db.exec(`
     balance_paid REAL NOT NULL DEFAULT 0,
     theme_id TEXT NOT NULL DEFAULT 'classic-blue',
     doc_lang TEXT NOT NULL DEFAULT 'en',
-    contract_template TEXT NOT NULL DEFAULT 'standard-tt',
+    contract_template TEXT NOT NULL DEFAULT 'full-en',
     contract_clauses TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -246,7 +246,7 @@ export function seedInitialData() {
     );
   }
 
-  const companyExists = db.prepare('SELECT id, name_en, logo_url FROM company_profile WHERE id = 1').get() as any;
+  const companyExists = db.prepare('SELECT id, name_en, name_cn, logo_url, address_cn FROM company_profile WHERE id = 1').get() as any;
   if (!companyExists) {
     db.prepare(`
       INSERT INTO company_profile (
@@ -255,32 +255,50 @@ export function seedInitialData() {
         default_warranty, default_terms, logo_url
       ) VALUES (
         1,
-        'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
-        '鼎钢卓越有限公司',
-        'No. 88 Industrial Park Avenue, High-Tech Zone, China',
-        '中国高新技术产业开发区工业园大道88号',
+        'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
+        '成都鼎钢卓越科技有限公司',
+        'Chengdu, Sichuan Province, China',
+        '中国四川省成都市',
         'Sales Director',
         '+86-138-0000-8888',
         'sales@dinggang-power.com',
         'www.dinggang-power.com',
-        '91320000MA1XXXXXX8',
-        '3200960088',
-        'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
-        'BANK OF CHINA',
-        'China Branch',
+        '91510100MA1XXXXXX8',
+        '5101960088',
+        'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
+        'BANK OF CHINA CHENGDU BRANCH',
+        'Chengdu, Sichuan, China',
         '5123 7890 1234 5678',
-        'BKCHCNBJXXX',
-        '12 months or 1000 running hours (whichever comes first) from B/L date against manufacturing defects.',
+        'BKCHCNBJ570',
+        '12 months from commissioning, 18 months from B/L date, or 1,000 running hours (whichever occurs first) against manufacturing defects.',
         '1. Standard export plywood case / shrink film packing.\n2. All units 100% load-bank tested (0%, 25%, 50%, 75%, 100%, 110%) before shipment.\n3. Standard accessories: Operation manual, wiring diagram, tool kit, maintenance-free battery.',
         '/company-logo.jpg'
       )
     `).run();
-  } else if (companyExists.name_en === 'POWERMAX GENERATOR EXPORT CO., LTD.' || !companyExists.logo_url) {
+  } else {
     db.prepare(`
       UPDATE company_profile SET
-        name_en = CASE WHEN name_en = 'POWERMAX GENERATOR EXPORT CO., LTD.' THEN 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.' ELSE name_en END,
-        name_cn = CASE WHEN name_cn = '帕沃迈克斯发电机出口有限公司' THEN '鼎钢卓越有限公司' ELSE name_cn END,
-        bank_beneficiary = CASE WHEN bank_beneficiary = 'POWERMAX GENERATOR EXPORT CO., LTD.' THEN 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.' ELSE bank_beneficiary END,
+        name_en = CASE
+          WHEN name_en IN ('POWERMAX GENERATOR EXPORT CO., LTD.', 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.')
+          THEN 'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.' ELSE name_en END,
+        name_cn = CASE
+          WHEN name_cn IN ('帕沃迈克斯发电机出口有限公司', '鼎钢卓越有限公司')
+          THEN '成都鼎钢卓越科技有限公司' ELSE name_cn END,
+        bank_beneficiary = CASE
+          WHEN bank_beneficiary IN ('POWERMAX GENERATOR EXPORT CO., LTD.', 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.')
+          THEN 'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.' ELSE bank_beneficiary END,
+        address_en = CASE
+          WHEN address_en LIKE '%Taizhou%' OR address_en = 'No. 88 Industrial Park Avenue, High-Tech Zone, China'
+          THEN 'Chengdu, Sichuan Province, China' ELSE address_en END,
+        address_cn = CASE
+          WHEN address_cn LIKE '%泰州%' OR address_cn = '中国高新技术产业开发区工业园大道88号'
+          THEN '中国四川省成都市' ELSE address_cn END,
+        bank_name = CASE
+          WHEN bank_name LIKE '%TAIZHOU%' OR bank_name = 'BANK OF CHINA'
+          THEN 'BANK OF CHINA CHENGDU BRANCH' ELSE bank_name END,
+        bank_address = CASE
+          WHEN bank_address LIKE '%Taizhou%' OR bank_address = 'China Branch'
+          THEN 'Chengdu, Sichuan, China' ELSE bank_address END,
         logo_url = CASE WHEN logo_url = '' THEN '/company-logo.jpg' ELSE logo_url END
       WHERE id = 1
     `).run();
