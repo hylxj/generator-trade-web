@@ -90,6 +90,8 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
   const [saving, setSaving] = useState(false);
   const [savedTip, setSavedTip] = useState(false);
   const [editingClauses, setEditingClauses] = useState(false);
+  const [showStamp, setShowStamp] = useState(true);
+  const [showPhotos, setShowPhotos] = useState(true);
 
   useEffect(() => {
     Promise.all([api.getCompany(), api.getCustomers(), api.getProducts()]).then(([comp, custs, prods]) => {
@@ -110,6 +112,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
   }, [orderId]);
 
   const items = order.items || [];
+  const hasAnyPhoto = useMemo(() => items.some((it) => Boolean(it.image_url?.trim())), [items]);
 
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.unit_price || 0), 0);
@@ -355,6 +358,29 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
               ))}
             </select>
           </div>
+
+          {company?.stamp_url && (
+            <label className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showStamp}
+                onChange={(e) => setShowStamp(e.target.checked)}
+                className="accent-blue-600"
+              />
+              电子盖章
+            </label>
+          )}
+          {hasAnyPhoto && (
+            <label className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showPhotos}
+                onChange={(e) => setShowPhotos(e.target.checked)}
+                className="accent-blue-600"
+              />
+              显示产品图
+            </label>
+          )}
 
           {savedTip && (
             <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
@@ -853,20 +879,29 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
 
               {/* Header */}
               <div className="flex justify-between items-start gap-6 pb-4 border-b" style={{ borderColor: theme.border }}>
-                <div className="space-y-0.5 max-w-[60%]">
-                  <div className="text-base font-extrabold tracking-tight" style={{ color: theme.primary }}>
-                    {activeDoc === 'customs' || activeDoc === 'auth'
-                      ? company?.name_cn || company?.name_en
-                      : company?.name_en || 'YOUR COMPANY NAME'}
-                  </div>
-                  {company?.name_cn && activeDoc !== 'customs' && activeDoc !== 'auth' && (
-                    <div className="text-[11px] text-slate-500">{company.name_cn}</div>
+                <div className="flex items-start gap-3 max-w-[62%]">
+                  {company?.logo_url && (
+                    <img
+                      src={company.logo_url}
+                      alt="Logo"
+                      className="h-16 max-w-[175px] object-contain shrink-0"
+                    />
                   )}
-                  <div className="text-[11px] text-slate-500">
-                    {activeDoc === 'customs' || activeDoc === 'auth' ? company?.address_cn : company?.address_en}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Tel: {company?.phone} | Email: {company?.email}
+                  <div className="space-y-0.5">
+                    <div className="text-base font-extrabold tracking-tight" style={{ color: theme.primary }}>
+                      {activeDoc === 'customs' || activeDoc === 'auth'
+                        ? company?.name_cn || company?.name_en
+                        : company?.name_en || 'YOUR COMPANY NAME'}
+                    </div>
+                    {company?.name_cn && activeDoc !== 'customs' && activeDoc !== 'auth' && (
+                      <div className="text-[11px] text-slate-500">{company.name_cn}</div>
+                    )}
+                    <div className="text-[11px] text-slate-500">
+                      {activeDoc === 'customs' || activeDoc === 'auth' ? company?.address_cn : company?.address_en}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Tel: {company?.phone} | Email: {company?.email}
+                    </div>
                   </div>
                 </div>
 
@@ -922,8 +957,15 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                   </div>
 
                   <div className="grid grid-cols-2 gap-8 pt-10">
-                    <div>
+                    <div className="relative">
                       <div className="text-slate-500">委托方（盖公章及法人章）：</div>
+                      {showStamp && company?.stamp_url && (
+                        <img
+                          src={company.stamp_url}
+                          alt="Stamp"
+                          className="absolute left-24 top-1 h-20 max-w-[140px] object-contain opacity-90 pointer-events-none select-none"
+                        />
+                      )}
                       <div className="mt-10 border-b border-slate-400 pb-1 font-medium">{company?.name_cn}</div>
                       <div className="mt-1 text-[11px] text-slate-400">日期：{docDate}</div>
                     </div>
@@ -1069,6 +1111,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                         <thead>
                           <tr style={{ backgroundColor: theme.primary, color: '#ffffff' }}>
                             <th className="px-2.5 py-2 text-left w-8">{lang.fields.itemNo}</th>
+                            {showPhotos && hasAnyPhoto && <th className="px-2 py-2 text-center w-16">Photo</th>}
                             <th className="px-2.5 py-2 text-left w-24">{lang.fields.sku}</th>
                             <th className="px-2.5 py-2 text-left">{lang.fields.description}</th>
                             {activeDoc === 'ci' && <th className="px-2.5 py-2 text-left w-24">{lang.fields.hsCode}</th>}
@@ -1080,8 +1123,21 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
                         <tbody className="divide-y divide-slate-200">
                           {items.map((it, i) => (
                             <tr key={i}>
-                              <td className="px-2.5 py-2">{i + 1}</td>
-                              <td className="px-2.5 py-2 font-mono font-semibold text-slate-700">{it.sku}</td>
+                              <td className="px-2.5 py-2 align-top">{i + 1}</td>
+                              {showPhotos && hasAnyPhoto && (
+                                <td className="px-2 py-1.5 align-middle text-center">
+                                  {it.image_url ? (
+                                    <img
+                                      src={it.image_url}
+                                      alt={it.sku}
+                                      className="w-12 h-10 object-cover rounded border border-slate-200 mx-auto"
+                                    />
+                                  ) : (
+                                    <span className="text-[10px] text-slate-300">-</span>
+                                  )}
+                                </td>
+                              )}
+                              <td className="px-2.5 py-2 align-top font-mono font-semibold text-slate-700">{it.sku}</td>
                               <td className="px-2.5 py-2">
                                 <div className="font-semibold text-slate-900">{it.name_en}</div>
                                 {it.specs && <div className="text-[10px] text-slate-500 mt-0.5">{it.specs}</div>}
@@ -1201,9 +1257,16 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, onBack, onSaved }) =>
 
                   {/* Signature Area */}
                   <div className="print-avoid-break mt-8 grid grid-cols-2 gap-10 pt-3">
-                    <div>
+                    <div className="relative">
                       <div className="text-[11px] font-semibold text-slate-600">{lang.fields.sellerSig}</div>
                       <div className="text-[10px] text-slate-400">Authorized Signature &amp; Company Stamp</div>
+                      {showStamp && company?.stamp_url && (
+                        <img
+                          src={company.stamp_url}
+                          alt="Company Stamp"
+                          className="absolute left-20 top-2 h-20 max-w-[150px] object-contain opacity-90 pointer-events-none select-none"
+                        />
+                      )}
                       <div className="mt-10 border-b border-slate-400 pb-1 font-bold text-xs" style={{ color: theme.primary }}>
                         {company?.name_en}
                       </div>

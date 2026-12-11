@@ -2,7 +2,16 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db } from './db.js';
+import { db, dbPath } from './db.js';
+import { hashPassword, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: TokenPayload;
+    }
+  }
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || 8602);
@@ -11,9 +20,79 @@ const HOST = process.env.HOST || '127.0.0.1';
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Health check
+// Health check (public)
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, time: new Date().toISOString() });
+});
+
+// Login (public)
+app.post('/api/auth/login', (req, res) => {
+  const { username, password } = req.body || {};
+  const user = db.prepare('SELECT id, username, password_hash, display_name FROM users WHERE username = ?').get(String(username || '').trim()) as any;
+  if (!user || !verifyPassword(String(password || ''), user.password_hash)) {
+    return res.status(401).json({ error: '用户名或密码错误' });
+  }
+  const token = signToken(user);
+  res.json({
+    token,
+    user: { id: user.id, username: user.username, display_name: user.display_name },
+  });
+});
+
+// Auth guard for all remaining /api/* endpoints
+app.use('/api', (req, res, next) => {
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  const payload = verifyToken(bearer || queryToken);
+  if (!payload) {
+    return res.status(401).json({ error: '未登录或登录已过期，请重新登录' });
+  }
+  req.user = payload;
+  next();
+});
+
+app.get('/api/auth/me', (req, res) => {
+  res.json({ user: req.user });
+});
+
+app.post('/api/auth/change-password', (req, res) => {
+  const { old_password, new_password } = req.body || {};
+  if (!new_password || String(new_password).length < 6) {
+    return res.status(400).json({ error: '新密码长度不能少于 6 位' });
+  }
+  const user = db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(req.user!.uid) as any;
+  if (!user || !verifyPassword(String(old_password || ''), user.password_hash)) {
+    return res.status(400).json({ error: '原密码不正确' });
+  }
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(new_password)), user.id);
+  res.json({ ok: true });
+});
+
+// Database backup (.db binary & readable .json)
+app.get('/api/system/backup', (_req, res) => {
+  try {
+    db.exec('PRAGMA wal_checkpoint(FULL)');
+  } catch {
+    // ignore checkpoint warning
+  }
+  const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  res.download(dbPath, `gentrade-backup-${ts}.db`);
+});
+
+app.get('/api/system/export-json', (_req, res) => {
+  const payload = {
+    exported_at: new Date().toISOString(),
+    company: db.prepare('SELECT * FROM company_profile WHERE id = 1').get(),
+    customers: db.prepare('SELECT * FROM customers ORDER BY id ASC').all(),
+    followups: db.prepare('SELECT * FROM customer_followups ORDER BY id ASC').all(),
+    products: db.prepare('SELECT * FROM products ORDER BY id ASC').all(),
+    orders: db.prepare('SELECT * FROM orders ORDER BY id ASC').all(),
+    order_items: db.prepare('SELECT * FROM order_items ORDER BY id ASC').all(),
+  };
+  const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  res.setHeader('Content-Disposition', `attachment; filename="gentrade-data-${ts}.json"`);
+  res.json(payload);
 });
 
 // Dashboard stats
@@ -50,14 +129,14 @@ app.put('/api/company', (req, res) => {
       name_en = ?, name_cn = ?, address_en = ?, address_cn = ?, contact_name = ?,
       phone = ?, email = ?, website = ?, tax_id = ?, customs_code = ?,
       bank_beneficiary = ?, bank_name = ?, bank_address = ?, bank_account = ?, bank_swift = ?,
-      default_warranty = ?, default_terms = ?, logo_url = ?,
+      default_warranty = ?, default_terms = ?, logo_url = ?, stamp_url = ?,
       updated_at = datetime('now', 'localtime')
     WHERE id = 1
   `).run(
     b.name_en || '', b.name_cn || '', b.address_en || '', b.address_cn || '', b.contact_name || '',
     b.phone || '', b.email || '', b.website || '', b.tax_id || '', b.customs_code || '',
     b.bank_beneficiary || '', b.bank_name || '', b.bank_address || '', b.bank_account || '', b.bank_swift || '',
-    b.default_warranty || '', b.default_terms || '', b.logo_url || ''
+    b.default_warranty || '', b.default_terms || '', b.logo_url || '', b.stamp_url || ''
   );
   res.json(db.prepare('SELECT * FROM company_profile WHERE id = 1').get());
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, X, Zap, Package } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon } from 'lucide-react';
 import { api } from '../api';
+import { compressImageFile } from '../utils/image';
 import type { Product } from '../types';
 
 const EMPTY_PRODUCT: Partial<Product> = {
@@ -59,6 +60,12 @@ export const Products: React.FC = () => {
     await load();
   };
 
+  const handleUploadProductImage = async (file?: File) => {
+    if (!file) return;
+    const dataUrl = await compressImageFile(file, { maxWidth: 400, maxHeight: 300, preserveAlpha: false, quality: 0.82 });
+    setEditing((prev) => ({ ...prev, image_url: dataUrl }));
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -106,8 +113,23 @@ export const Products: React.FC = () => {
                 </div>
               </div>
 
-              <h3 className="mt-3 font-semibold text-slate-900">{p.name_en}</h3>
-              {p.name_cn && <p className="text-xs text-slate-500 mt-0.5">{p.name_cn}</p>}
+              <div className="flex items-start gap-3 mt-3">
+                {p.image_url ? (
+                  <img
+                    src={p.image_url}
+                    alt={p.name_en}
+                    className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-50"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 shrink-0">
+                    <ImageIcon className="w-6 h-6" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-slate-900 leading-snug">{p.name_en}</h3>
+                  {p.name_cn && <p className="text-xs text-slate-500 mt-0.5">{p.name_cn}</p>}
+                </div>
+              </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-lg p-3">
                 <div className="flex items-center gap-1.5 text-slate-700">
@@ -324,6 +346,47 @@ export const Products: React.FC = () => {
                   />
                 </div>
 
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">产品实拍图（会自动展示在报价单 / PI / 合同中）</label>
+                  <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50/60">
+                    <div className="w-20 h-16 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                      {editing.image_url ? (
+                        <img src={editing.image_url} alt="preview" className="max-w-full max-h-full object-contain" />
+                      ) : (
+                        <ImageIcon className="w-5 h-5 text-slate-300" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-[200px] space-y-2">
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          上传发电机照片
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => handleUploadProductImage(e.target.files?.[0])}
+                          />
+                        </label>
+                        {editing.image_url && (
+                          <button
+                            type="button"
+                            onClick={() => setEditing({ ...editing, image_url: '' })}
+                            className="text-xs text-red-600 hover:underline cursor-pointer"
+                          >
+                            移除图片
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        value={editing.image_url || ''}
+                        onChange={(e) => setEditing({ ...editing, image_url: e.target.value })}
+                        placeholder="或直接粘贴图片 URL（https://...）"
+                        className="w-full border border-slate-200 rounded-md px-2.5 py-1 text-xs bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
                 <div className="sm:col-span-3">
                   <label className="block text-xs font-medium text-slate-600 mb-1">报关规范申报要素（用于出口报关单）</label>
                   <input

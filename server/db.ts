@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { hashPassword } from './auth.js';
 
 const dataDir = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 fs.mkdirSync(dataDir, { recursive: true });
@@ -32,7 +33,16 @@ db.exec(`
     default_warranty TEXT NOT NULL DEFAULT '',
     default_terms TEXT NOT NULL DEFAULT '',
     logo_url TEXT NOT NULL DEFAULT '',
+    stamp_url TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    display_name TEXT NOT NULL DEFAULT 'Admin',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
   CREATE TABLE IF NOT EXISTS customers (
@@ -162,34 +172,59 @@ export function seedInitialData() {
   if (!colNames.has('contract_clauses')) {
     db.exec("ALTER TABLE orders ADD COLUMN contract_clauses TEXT NOT NULL DEFAULT ''");
   }
+  const compCols = db.prepare('PRAGMA table_info(company_profile)').all() as { name: string }[];
+  const compColNames = new Set(compCols.map((c) => c.name));
+  if (!compColNames.has('stamp_url')) {
+    db.exec("ALTER TABLE company_profile ADD COLUMN stamp_url TEXT NOT NULL DEFAULT ''");
+  }
 
-  const companyExists = db.prepare('SELECT id FROM company_profile WHERE id = 1').get();
+  const userCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
+  if (userCount === 0) {
+    const defaultPwd = process.env.DEFAULT_ADMIN_PASSWORD || 'GenTrade@2026';
+    db.prepare('INSERT INTO users (username, password_hash, display_name) VALUES (?, ?, ?)').run(
+      'admin',
+      hashPassword(defaultPwd),
+      '管理员'
+    );
+  }
+
+  const companyExists = db.prepare('SELECT id, name_en, logo_url FROM company_profile WHERE id = 1').get() as any;
   if (!companyExists) {
     db.prepare(`
       INSERT INTO company_profile (
         id, name_en, name_cn, address_en, address_cn, contact_name, phone, email, website,
         tax_id, customs_code, bank_beneficiary, bank_name, bank_address, bank_account, bank_swift,
-        default_warranty, default_terms
+        default_warranty, default_terms, logo_url
       ) VALUES (
         1,
-        'POWERMAX GENERATOR EXPORT CO., LTD.',
-        '帕沃迈克斯发电机出口有限公司',
-        'No. 88 Industrial Park Avenue, High-Tech Zone, Taizhou, Jiangsu, China',
-        '中国江苏省泰州市高新区工业园大道88号',
-        'David Huang',
+        'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
+        '鼎钢卓越有限公司',
+        'No. 88 Industrial Park Avenue, High-Tech Zone, China',
+        '中国高新技术产业开发区工业园大道88号',
+        'Sales Director',
         '+86-138-0000-8888',
-        'sales@powermax-gen.com',
-        'www.powermax-gen.com',
-        '91321200MA1XXXXXX8',
-        '3212960088',
-        'POWERMAX GENERATOR EXPORT CO., LTD.',
-        'BANK OF CHINA TAIZHOU BRANCH',
-        'No. 18 Qingnian South Road, Taizhou, Jiangsu, China',
+        'sales@dinggang-power.com',
+        'www.dinggang-power.com',
+        '91320000MA1XXXXXX8',
+        '3200960088',
+        'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
+        'BANK OF CHINA',
+        'China Branch',
         '5123 7890 1234 5678',
-        'BKCHCNBJ940',
+        'BKCHCNBJXXX',
         '12 months or 1000 running hours (whichever comes first) from B/L date against manufacturing defects.',
-        '1. Standard export plywood case / shrink film packing.\n2. All units 100% load-bank tested (0%, 25%, 50%, 75%, 100%, 110%) before shipment.\n3. Standard accessories: Operation manual, wiring diagram, tool kit, maintenance-free battery.'
+        '1. Standard export plywood case / shrink film packing.\n2. All units 100% load-bank tested (0%, 25%, 50%, 75%, 100%, 110%) before shipment.\n3. Standard accessories: Operation manual, wiring diagram, tool kit, maintenance-free battery.',
+        '/company-logo.jpg'
       )
+    `).run();
+  } else if (companyExists.name_en === 'POWERMAX GENERATOR EXPORT CO., LTD.' || !companyExists.logo_url) {
+    db.prepare(`
+      UPDATE company_profile SET
+        name_en = CASE WHEN name_en = 'POWERMAX GENERATOR EXPORT CO., LTD.' THEN 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.' ELSE name_en END,
+        name_cn = CASE WHEN name_cn = '帕沃迈克斯发电机出口有限公司' THEN '鼎钢卓越有限公司' ELSE name_cn END,
+        bank_beneficiary = CASE WHEN bank_beneficiary = 'POWERMAX GENERATOR EXPORT CO., LTD.' THEN 'DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.' ELSE bank_beneficiary END,
+        logo_url = CASE WHEN logo_url = '' THEN '/company-logo.jpg' ELSE logo_url END
+      WHERE id = 1
     `).run();
   }
 

@@ -1,10 +1,44 @@
-import type { CompanyProfile, Customer, CustomerFollowup, DashboardData, Order, Product } from './types';
+import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, Order, Product } from './types';
+
+const TOKEN_KEY = 'gentrade_auth_token';
+
+let onUnauthorizedCallback: (() => void) | null = null;
+
+export function setOnUnauthorized(cb: () => void) {
+  onUnauthorizedCallback = cb;
+}
+
+export function getAuthToken(): string {
+  return localStorage.getItem(TOKEN_KEY) || '';
+}
+
+export function setAuthToken(token: string) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options?.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 401) {
+    setAuthToken('');
+    if (onUnauthorizedCallback && !url.includes('/api/auth/login')) {
+      onUnauthorizedCallback();
+    }
+    const err = await res.json().catch(() => ({ error: '未登录或登录已过期' }));
+    throw new Error(err.error || 'Unauthorized');
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || 'Request failed');
@@ -13,6 +47,23 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  login: (username: string, password: string) =>
+    request<{ token: string; user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  me: () => request<{ user: AuthUser }>('/api/auth/me'),
+  changePassword: (old_password: string, new_password: string) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ old_password, new_password }),
+    }),
+
+  getBackupDownloadUrl: (type: 'db' | 'json') => {
+    const token = encodeURIComponent(getAuthToken());
+    return type === 'db' ? `/api/system/backup?token=${token}` : `/api/system/export-json?token=${token}`;
+  },
+
   getDashboard: () => request<DashboardData>('/api/dashboard'),
 
   getCompany: () => request<CompanyProfile>('/api/company'),

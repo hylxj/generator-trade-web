@@ -1,28 +1,68 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Settings as SettingsIcon, Zap } from 'lucide-react';
-import { api } from './api';
-import type { DashboardData } from './types';
+import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Settings as SettingsIcon, Zap, LogOut } from 'lucide-react';
+import { api, getAuthToken, setAuthToken, setOnUnauthorized } from './api';
+import type { AuthUser, DashboardData } from './types';
 import { Dashboard } from './components/Dashboard';
 import { Customers } from './components/Customers';
 import { Products } from './components/Products';
 import { Orders } from './components/Orders';
 import { DocumentStudio } from './components/DocumentStudio';
 import { Settings } from './components/Settings';
+import { Login } from './components/Login';
 
 type NavTab = 'dashboard' | 'customers' | 'products' | 'orders' | 'studio' | 'settings';
 
 export function App() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<NavTab>('dashboard');
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
 
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      setUser(null);
+    });
+    if (!getAuthToken()) {
+      setCheckingAuth(false);
+      return;
+    }
+    api
+      .me()
+      .then((res) => setUser(res.user))
+      .catch(() => {
+        setAuthToken('');
+        setUser(null);
+      })
+      .finally(() => setCheckingAuth(false));
+  }, []);
+
   const loadDashboard = () => {
+    if (!user) return;
     api.getDashboard().then(setDashboard).catch(console.error);
   };
 
   useEffect(() => {
-    loadDashboard();
-  }, [tab]);
+    if (user) loadDashboard();
+  }, [tab, user]);
+
+  const handleLogout = () => {
+    setAuthToken('');
+    setUser(null);
+    setDashboard(null);
+  };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center text-slate-400 text-sm">
+        正在校验登录状态...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Login onSuccess={(u) => setUser(u)} />;
+  }
 
   const openNewOrder = () => {
     setEditingOrderId(null);
@@ -39,7 +79,7 @@ export function App() {
     { id: 'orders', label: '订单与单证', icon: <FileSpreadsheet className="w-4 h-4" /> },
     { id: 'customers', label: '海外客户 CRM', icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: '发电机机型库', icon: <Cpu className="w-4 h-4" /> },
-    { id: 'settings', label: '公司与银行设置', icon: <SettingsIcon className="w-4 h-4" /> },
+    { id: 'settings', label: '公司与系统设置', icon: <SettingsIcon className="w-4 h-4" /> },
   ];
 
   return (
@@ -74,18 +114,30 @@ export function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-800 text-[11px] text-slate-500">
-          轻量 SQLite + 浏览器原生 PDF
-          <br />
-          适配 186 服务器低内存部署
+        <div className="p-3 border-t border-slate-800 space-y-2">
+          <div className="flex items-center justify-between px-2 py-1 text-xs">
+            <span className="text-slate-300 font-medium truncate">
+              {user.display_name || user.username} ({user.username})
+            </span>
+            <button
+              onClick={handleLogout}
+              className="text-slate-400 hover:text-red-400 inline-flex items-center gap-1 cursor-pointer"
+              title="退出登录"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="px-2 text-[10px] text-slate-500">
+            SQLite 本地持久化 · 浏览器原生 PDF
+          </div>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile Top Nav */}
-        <header className="no-print md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
-          <div className="font-bold text-sm flex items-center gap-2">
+        <header className="no-print md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2">
+          <div className="font-bold text-sm flex items-center gap-2 shrink-0">
             <Zap className="w-4 h-4 text-blue-400" /> GenTrade Pro
           </div>
           <div className="flex gap-1 overflow-x-auto">
@@ -93,11 +145,18 @@ export function App() {
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`px-2.5 py-1 rounded text-xs ${tab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300'}`}
+                className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${tab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300'}`}
               >
                 {item.label}
               </button>
             ))}
+            <button
+              onClick={handleLogout}
+              className="px-2 py-1 rounded text-xs text-red-300 hover:bg-slate-800"
+              title="退出登录"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
         </header>
 

@@ -18,6 +18,14 @@ export interface CompanyProfile {
   default_warranty: string;
   default_terms: string;
   logo_url: string;
+  stamp_url?: string;
+}
+
+export interface AuthUser {
+  id?: number;
+  uid?: number;
+  username: string;
+  display_name: string;
 }
 
 export interface Customer {
