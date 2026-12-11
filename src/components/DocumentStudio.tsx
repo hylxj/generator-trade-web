@@ -100,6 +100,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
   const [saving, setSaving] = useState(false);
   const [savedTip, setSavedTip] = useState(false);
   const [editingClauses, setEditingClauses] = useState(false);
+  const [showLogo, setShowLogo] = useState(true);
   const [showStamp, setShowStamp] = useState(true);
   const [showPhotos, setShowPhotos] = useState(true);
 
@@ -115,6 +116,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
   useEffect(() => {
     Promise.all([api.getCompany(), api.getCustomers(), api.getProducts()]).then(([comp, custs, prods]) => {
       setCompany(comp);
+      setShowLogo(comp?.show_logo !== 0);
       setCustomers(custs);
       setProducts(prods);
     });
@@ -159,6 +161,24 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
   const handleSelectContractTemplate = (tplId: string) => {
     setOrder({ ...order, contract_template: tplId, contract_clauses: '' });
     setEditingClauses(false);
+  };
+
+  // Unified language switch controlling all 7 documents (including auto-switching SC full-zh <-> full-en)
+  const handleChangeDocLang = (nextLang: string) => {
+    setOrder((prev) => {
+      let nextTpl = prev.contract_template || 'full-en';
+      if (nextLang === 'zh' && (nextTpl === 'full-en' || nextTpl === 'standard-tt')) {
+        nextTpl = 'full-zh';
+      } else if (nextLang !== 'zh' && nextTpl === 'full-zh') {
+        nextTpl = 'full-en';
+      }
+      return {
+        ...prev,
+        doc_lang: nextLang,
+        contract_template: nextTpl,
+        contract_clauses: nextTpl !== prev.contract_template ? '' : prev.contract_clauses,
+      };
+    });
   };
 
   const handleUpdateClause = (idx: number, patch: Partial<ContractClause>) => {
@@ -394,22 +414,17 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
             </select>
           </div>
 
-          {/* 11 Languages Selector */}
-          <div className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs">
-            <Globe className="w-3.5 h-3.5 text-blue-600" />
-            <select
-              value={order.doc_lang}
-              onChange={(e) => setOrder({ ...order, doc_lang: e.target.value })}
-              className="bg-transparent focus:outline-none text-slate-700 font-medium cursor-pointer"
-            >
-              {DOC_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
+          {company?.logo_url && (
+            <label className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showLogo}
+                onChange={(e) => setShowLogo(e.target.checked)}
+                className="accent-blue-600"
+              />
+              显示 Logo
+            </label>
+          )}
           {company?.stamp_url && (
             <label className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-xs text-slate-700 cursor-pointer select-none">
               <input
@@ -871,26 +886,44 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
         {/* Right: Live 7-Document Preview & Print Sheet */}
         {viewMode !== 'edit' && (
           <div className={`${viewMode === 'split' ? 'xl:col-span-7' : ''} space-y-3`}>
-            {/* 7 Document Tabs (Hidden in Print) */}
-            <div className="no-print bg-white rounded-xl border border-slate-200 p-2 shadow-xs flex flex-wrap gap-1.5">
-              {DOC_TABS.map((t) => {
-                const active = activeDoc === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setActiveDoc(t.id)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition"
-                    style={
-                      active
-                        ? { backgroundColor: theme.primary, color: '#ffffff' }
-                        : { backgroundColor: '#f8fafc', color: '#475569' }
-                    }
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    {t.label}
-                  </button>
-                );
-              })}
+            {/* 7 Document Tabs + Unified Language Switcher (Hidden in Print) */}
+            <div className="no-print bg-white rounded-xl border border-slate-200 p-2 shadow-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {DOC_TABS.map((t) => {
+                  const active = activeDoc === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setActiveDoc(t.id)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition"
+                      style={
+                        active
+                          ? { backgroundColor: theme.primary, color: '#ffffff' }
+                          : { backgroundColor: '#f8fafc', color: '#475569' }
+                      }
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 border border-blue-200 bg-blue-50/60 rounded-lg px-2.5 py-1.5 text-xs shrink-0">
+                <Globe className="w-3.5 h-3.5 text-blue-600" />
+                <span className="text-[11px] text-blue-800 font-medium">整套单证语言:</span>
+                <select
+                  value={order.doc_lang}
+                  onChange={(e) => handleChangeDocLang(e.target.value)}
+                  className="bg-transparent focus:outline-none text-blue-900 font-semibold cursor-pointer"
+                >
+                  {DOC_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Formal Sales Contract Template Bar (Only shown on SC tab, hidden in Print) */}
@@ -987,7 +1020,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
               {/* Header */}
               <div className="flex justify-between items-start gap-6 pb-4 border-b" style={{ borderColor: theme.border }}>
                 <div className="flex items-start gap-3 max-w-[62%]">
-                  {company?.logo_url && (
+                  {showLogo && company?.logo_url && (
                     <img
                       src={company.logo_url}
                       alt="Logo"

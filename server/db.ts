@@ -221,6 +221,7 @@ export function seedInitialData() {
   ensureColumn('users', 'active', 'INTEGER NOT NULL DEFAULT 1');
 
   ensureColumn('company_profile', 'stamp_url', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('company_profile', 'show_logo', 'INTEGER NOT NULL DEFAULT 1');
 
   // Backfill demo cost_cny for initial generator products if still 0
   const demoCosts: Record<string, number> = {
@@ -299,6 +300,10 @@ export function seedInitialData() {
         bank_address = CASE
           WHEN bank_address LIKE '%Taizhou%' OR bank_address = 'China Branch'
           THEN 'Chengdu, Sichuan, China' ELSE bank_address END,
+        email = CASE
+          WHEN email = 'sales@powermax-gen.com' THEN 'sales@dinggang-power.com' ELSE email END,
+        website = CASE
+          WHEN website = 'www.powermax-gen.com' THEN 'www.dinggang-power.com' ELSE website END,
         logo_url = CASE WHEN logo_url = '' THEN '/company-logo.jpg' ELSE logo_url END
       WHERE id = 1
     `).run();

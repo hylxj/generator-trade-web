@@ -134,16 +134,27 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
                   <span className="text-xs text-slate-400">尚未上传公司 Logo</span>
                 )}
               </div>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
-                选择图片上传
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleUploadImage('logo_url', e.target.files?.[0])}
-                />
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  选择图片上传
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleUploadImage('logo_url', e.target.files?.[0])}
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 font-medium cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={form.show_logo !== 0}
+                    onChange={(e) => setForm({ ...form, show_logo: e.target.checked ? 1 : 0 })}
+                    className="accent-blue-600"
+                  />
+                  单证默认显示 Logo
+                </label>
+              </div>
             </div>
 
             {/* Electronic Stamp */}

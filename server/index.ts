@@ -205,14 +205,15 @@ app.put('/api/company', requireAdmin, (req, res) => {
       name_en = ?, name_cn = ?, address_en = ?, address_cn = ?, contact_name = ?,
       phone = ?, email = ?, website = ?, tax_id = ?, customs_code = ?,
       bank_beneficiary = ?, bank_name = ?, bank_address = ?, bank_account = ?, bank_swift = ?,
-      default_warranty = ?, default_terms = ?, logo_url = ?, stamp_url = ?,
+      default_warranty = ?, default_terms = ?, logo_url = ?, stamp_url = ?, show_logo = ?,
       updated_at = datetime('now', 'localtime')
     WHERE id = 1
   `).run(
     b.name_en || '', b.name_cn || '', b.address_en || '', b.address_cn || '', b.contact_name || '',
     b.phone || '', b.email || '', b.website || '', b.tax_id || '', b.customs_code || '',
     b.bank_beneficiary || '', b.bank_name || '', b.bank_address || '', b.bank_account || '', b.bank_swift || '',
-    b.default_warranty || '', b.default_terms || '', b.logo_url || '', b.stamp_url || ''
+    b.default_warranty || '', b.default_terms || '', b.logo_url || '', b.stamp_url || '',
+    b.show_logo === undefined ? 1 : (b.show_logo ? 1 : 0)
   );
   res.json(db.prepare('SELECT * FROM company_profile WHERE id = 1').get());
 });

@@ -19,6 +19,7 @@ export interface CompanyProfile {
   default_terms: string;
   logo_url: string;
   stamp_url?: string;
+  show_logo?: number;
 }
 
 export interface AuthUser {
