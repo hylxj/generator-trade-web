@@ -21,7 +21,7 @@ import {
   Copy,
   X,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, resolveAssetUrl } from '../api';
 import { DOC_THEMES, getDocTheme } from '../data/themes';
 import { DOC_LANGUAGES, getDocLang, numberToEnglishWords } from '../data/docI18n';
 import { CONTRACT_TEMPLATES, getContractTemplate, parseCustomClauses, type ContractClause } from '../data/contractTemplates';
@@ -1202,7 +1202,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 <div className="flex items-start gap-3 max-w-[62%]">
                   {showLogo && company?.logo_url && (
                     <img
-                      src={company.logo_url}
+                      src={resolveAssetUrl(company.logo_url)}
                       alt="Logo"
                       className="h-16 max-w-[175px] object-contain shrink-0"
                     />
@@ -1281,7 +1281,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                       <div className="text-slate-500">委托方（盖公章及法人章）：</div>
                       {showStamp && company?.stamp_url && (
                         <img
-                          src={company.stamp_url}
+                          src={resolveAssetUrl(company.stamp_url)}
                           alt="Stamp"
                           className="absolute left-24 top-1 h-20 max-w-[140px] object-contain opacity-90 pointer-events-none select-none"
                         />
@@ -1593,7 +1593,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                       <div className="text-[10px] text-slate-400">Authorized Signature &amp; Company Stamp</div>
                       {showStamp && company?.stamp_url && (
                         <img
-                          src={company.stamp_url}
+                          src={resolveAssetUrl(company.stamp_url)}
                           alt="Company Stamp"
                           className="absolute left-20 top-2 h-20 max-w-[150px] object-contain opacity-90 pointer-events-none select-none"
                         />

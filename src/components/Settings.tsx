@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Save, CheckCircle2, Upload, Trash2, Download, ShieldCheck, KeyRound, Database, Users, UserPlus } from 'lucide-react';
-import { api } from '../api';
+import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
 import type { AuthUser, CompanyProfile } from '../types';
 
@@ -129,7 +129,7 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
               </div>
               <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center p-2 overflow-hidden">
                 {form.logo_url ? (
-                  <img src={form.logo_url} alt="Company Logo" className="max-h-full max-w-full object-contain" />
+                  <img src={resolveAssetUrl(form.logo_url)} alt="Company Logo" className="max-h-full max-w-full object-contain" />
                 ) : (
                   <span className="text-xs text-slate-400">尚未上传公司 Logo</span>
                 )}
@@ -177,7 +177,7 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
               </div>
               <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center p-2 overflow-hidden">
                 {form.stamp_url ? (
-                  <img src={form.stamp_url} alt="Company Stamp" className="max-h-full max-w-full object-contain" />
+                  <img src={resolveAssetUrl(form.stamp_url)} alt="Company Stamp" className="max-h-full max-w-full object-contain" />
                 ) : (
                   <span className="text-xs text-slate-400">尚未上传电子公章 / 签名图</span>
                 )}

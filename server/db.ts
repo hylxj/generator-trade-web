@@ -338,7 +338,7 @@ export function seedInitialData() {
         'BKCHCNBJ570',
         '12 months from commissioning, 18 months from B/L date, or 1,000 running hours (whichever occurs first) against manufacturing defects.',
         '1. Standard export plywood case / shrink film packing.\n2. All units 100% load-bank tested (0%, 25%, 50%, 75%, 100%, 110%) before shipment.\n3. Standard accessories: Operation manual, wiring diagram, tool kit, maintenance-free battery.',
-        '/company-logo.jpg'
+        './company-logo.jpg'
       )
     `).run();
   } else {
@@ -369,7 +369,7 @@ export function seedInitialData() {
           WHEN email = 'sales@powermax-gen.com' THEN 'sales@dinggang-power.com' ELSE email END,
         website = CASE
           WHEN website = 'www.powermax-gen.com' THEN 'www.dinggang-power.com' ELSE website END,
-        logo_url = CASE WHEN logo_url = '' THEN '/company-logo.jpg' ELSE logo_url END
+        logo_url = CASE WHEN logo_url IN ('', '/company-logo.jpg') THEN './company-logo.jpg' ELSE logo_url END
       WHERE id = 1
     `).run();
   }

@@ -7,6 +7,15 @@ function apiUrl(url: string): string {
   return url.startsWith('/api/') ? `${API_BASE}${url}` : url;
 }
 
+export function resolveAssetUrl(url?: string): string {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (API_BASE && s.startsWith('/') && !s.startsWith('//') && !s.startsWith(`${API_BASE}/`)) {
+    return `${API_BASE}${s}`;
+  }
+  return s;
+}
+
 let onUnauthorizedCallback: (() => void) | null = null;
 
 export function setOnUnauthorized(cb: () => void) {
@@ -167,5 +176,5 @@ export const api = {
     request<OrderAttachment>(`/api/orders/${orderId}/attachments`, { method: 'POST', body: JSON.stringify(data) }),
   deleteOrderAttachment: (orderId: number, attId: number) =>
     request<{ ok: boolean }>(`/api/orders/${orderId}/attachments/${attId}`, { method: 'DELETE' }),
-  getAttachmentDownloadUrl: (attId: number) => `/api/attachments/${attId}/download?token=${encodeURIComponent(getAuthToken())}`,
+  getAttachmentDownloadUrl: (attId: number) => apiUrl(`/api/attachments/${attId}/download?token=${encodeURIComponent(getAuthToken())}`),
 };
