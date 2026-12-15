@@ -1,9 +1,42 @@
 import express from 'express';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, kbFilesDir } from './db.js';
 import type { TokenPayload } from './auth.js';
+
+const kbCacheDir = path.join(path.dirname(kbFilesDir), 'kb_cache');
+fs.mkdirSync(kbCacheDir, { recursive: true });
+
+function resolveKbPython(): string {
+  if (process.env.KB_PYTHON) return process.env.KB_PYTHON;
+  const venvPy = path.resolve(process.cwd(), '.kb_venv', 'bin', 'python');
+  if (fs.existsSync(venvPy)) return venvPy;
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+function resolvePreviewScript(): string {
+  return path.resolve(process.cwd(), 'server', 'kb_preview.py');
+}
+
+function runPreviewHelper(args: string[], timeoutMs = 45000): Promise<any> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      resolveKbPython(),
+      [resolvePreviewScript(), ...args],
+      { timeout: timeoutMs, maxBuffer: 24 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error(stderr?.trim() || err.message));
+        try {
+          resolve(JSON.parse(stdout));
+        } catch (parseErr: any) {
+          reject(new Error(`解析预览输出失败: ${parseErr?.message || ''}`));
+        }
+      }
+    );
+  });
+}
 
 export const KB_CATEGORIES = [
   { id: 'price_sheet', label: '报价底表' },
@@ -288,6 +321,53 @@ export function registerKbRoutes(
     return res.sendFile(filePath);
   });
 
+  // Structured online preview for Office files (.xlsx / .xls / .docx / .doc) with disk cache
+  router.get('/documents/:id/preview', async (req, res) => {
+    const id = Number(req.params.id);
+    const doc = db.prepare('SELECT * FROM kb_documents WHERE id = ?').get(id) as any;
+    if (!doc) return res.status(404).json({ error: '资料不存在' });
+    if (doc.visibility === 'confidential' && req.user!.role !== 'admin') {
+      return res.status(403).json({ error: '该资料为管理员机密文档，无权预览' });
+    }
+    if (!doc.stored_name) {
+      return res.json({ type: 'text', text: doc.content_text || '' });
+    }
+    const filePath = path.join(kbFilesDir, doc.stored_name);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: '文件在磁盘上不存在' });
+
+    const ext = path.extname(doc.file_name || doc.stored_name).toLowerCase();
+    if (!['.xlsx', '.xls', '.docx', '.doc'].includes(ext)) {
+      return res.json({ type: 'native', ext });
+    }
+
+    const sheetIdx = Math.max(0, Math.min(200, Number(req.query.sheet || 0) || 0));
+    const stat = fs.statSync(filePath);
+    const cacheFile = path.join(kbCacheDir, `${doc.stored_name}_s${sheetIdx}.json`);
+
+    try {
+      if (fs.existsSync(cacheFile)) {
+        const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.data) {
+          return res.json(cached.data);
+        }
+      }
+    } catch {
+      // ignore corrupt cache
+    }
+
+    try {
+      const data = await runPreviewHelper(['preview', filePath, ext, String(sheetIdx)]);
+      try {
+        fs.writeFileSync(cacheFile, JSON.stringify({ mtimeMs: stat.mtimeMs, data }), 'utf8');
+      } catch {
+        // ignore cache write error
+      }
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(500).json({ error: `生成在线预览失败: ${err?.message || '未知错误'}` });
+    }
+  });
+
   // Streaming binary file upload (supports up to 250MB without base64 memory spike)
   router.post('/upload', (req, res) => {
     const admin = req.user!.role === 'admin';
@@ -366,6 +446,22 @@ export function registerKbRoutes(
         .run(title, fileName, storedName, mimeType, bytes, category, visibility, tags, summary, contentText, req.user!.uid);
       const created = db.prepare('SELECT * FROM kb_documents WHERE id = ?').get(info.lastInsertRowid) as any;
       res.status(201).json({ ...created, stored_name: undefined });
+
+      // Async full-text indexing for newly uploaded PDF / Office documents
+      const lowerExt = ext.toLowerCase();
+      if (!contentText && ['.pdf', '.docx', '.doc', '.xlsx', '.xls'].includes(lowerExt)) {
+        runPreviewHelper(['extract', destPath, lowerExt], 60000)
+          .then((r) => {
+            const extracted = String(r?.text || '').trim();
+            if (extracted) {
+              db.prepare("UPDATE kb_documents SET content_text = ?, updated_at = datetime('now', 'localtime') WHERE id = ?").run(
+                extracted.slice(0, 200_000),
+                created.id
+              );
+            }
+          })
+          .catch(() => {});
+      }
     });
 
     req.pipe(ws);
