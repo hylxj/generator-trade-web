@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Calculator, Wallet, Paperclip, Plus, Trash2, Download, Upload } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Calculator, Wallet, Paperclip, Plus, Trash2, Download, Upload, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import type { Order, OrderAttachment, OrderPayment } from '../types';
 
@@ -44,6 +44,42 @@ export const OrderExtrasPanel: React.FC<Props> = ({
   // Attachment form
   const [attCat, setAttCat] = useState(ATT_CATEGORIES[0]);
   const [uploading, setUploading] = useState(false);
+
+  // Live FX rate state
+  const [fxLoading, setFxLoading] = useState(false);
+  const [fxInfo, setFxInfo] = useState<string>('');
+  const prevCurrencyRef = useRef<string>(order.currency);
+
+  const fetchRate = async (currency: string, force = false) => {
+    setFxLoading(true);
+    try {
+      const res = await api.getFxRate(currency, force);
+      if (res.rate > 0) {
+        onChangeOrder({ exchange_rate: res.rate });
+        setFxInfo(res.fallback ? '离线参考汇率' : `实时 (${res.source})`);
+      }
+    } catch {
+      setFxInfo('获取失败，可手填');
+    } finally {
+      setFxLoading(false);
+    }
+  };
+
+  // Auto-fetch live rate for brand-new orders or when currency changes
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (!order.id) {
+      fetchRate(order.currency, false);
+    }
+  }, [order.id, isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (prevCurrencyRef.current !== order.currency) {
+      prevCurrencyRef.current = order.currency;
+      fetchRate(order.currency, false);
+    }
+  }, [order.currency, isAdmin]);
 
   const loadExtras = async () => {
     if (!order.id) return;
@@ -172,14 +208,27 @@ export const OrderExtrasPanel: React.FC<Props> = ({
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-2.5 text-xs">
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">测算汇率 (CNY/{order.currency})</label>
+              <div className="flex items-center justify-between mb-0.5">
+                <label className="text-[11px] text-slate-500">测算汇率 (CNY/{order.currency})</label>
+                <button
+                  type="button"
+                  disabled={fxLoading}
+                  onClick={() => fetchRate(order.currency, true)}
+                  className="inline-flex items-center gap-0.5 text-[10px] text-blue-600 hover:text-blue-700 font-medium cursor-pointer disabled:opacity-50"
+                  title="立即获取当前最新汇率"
+                >
+                  <RefreshCw className={`w-3 h-3 ${fxLoading ? 'animate-spin' : ''}`} />
+                  {fxLoading ? '获取中' : '实时获取'}
+                </button>
+              </div>
               <input
                 type="number"
-                step="0.01"
+                step="0.0001"
                 value={order.exchange_rate ?? 7.25}
                 onChange={(e) => onChangeOrder({ exchange_rate: Number(e.target.value) })}
                 className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
               />
+              {fxInfo && <div className="text-[10px] text-emerald-600 mt-0.5">{fxInfo}</div>}
             </div>
             <div>
               <label className="block text-[11px] text-slate-500 mb-0.5">国内拖车/港杂/报关 (CNY)</label>

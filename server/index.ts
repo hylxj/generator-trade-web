@@ -37,6 +37,76 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, time: new Date().toISOString() });
 });
 
+// Live FX rate cache (15 minutes per currency)
+const fxCache = new Map<string, { rate: number; updated_at: string; source: string; fetchedAt: number }>();
+const FX_TTL_MS = 15 * 60 * 1000;
+const FALLBACK_RATES: Record<string, number> = { USD: 7.25, EUR: 7.85, GBP: 9.15, CNY: 1 };
+
+async function fetchLiveCnyRate(currency: string, force = false) {
+  const code = (currency || 'USD').toUpperCase();
+  if (code === 'CNY') {
+    return { currency: 'CNY', rate: 1, updated_at: new Date().toISOString(), source: 'CNY', fallback: false };
+  }
+  const cached = fxCache.get(code);
+  if (!force && cached && Date.now() - cached.fetchedAt < FX_TTL_MS) {
+    return { currency: code, rate: cached.rate, updated_at: cached.updated_at, source: cached.source, fallback: false };
+  }
+
+  // Primary: open.er-api.com
+  try {
+    const resp = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(code)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (resp.ok) {
+      const json: any = await resp.json();
+      const cny = Number(json?.rates?.CNY);
+      if (cny > 0) {
+        const entry = {
+          rate: Number(cny.toFixed(4)),
+          updated_at: json.time_last_update_utc || new Date().toISOString(),
+          source: 'ExchangeRate-API',
+          fetchedAt: Date.now(),
+        };
+        fxCache.set(code, entry);
+        return { currency: code, ...entry, fallback: false };
+      }
+    }
+  } catch {
+    // try backup source
+  }
+
+  // Backup: frankfurter.app (ECB)
+  try {
+    const resp = await fetch(`https://api.frankfurter.app/latest?from=${encodeURIComponent(code)}&to=CNY`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (resp.ok) {
+      const json: any = await resp.json();
+      const cny = Number(json?.rates?.CNY);
+      if (cny > 0) {
+        const entry = {
+          rate: Number(cny.toFixed(4)),
+          updated_at: json.date || new Date().toISOString(),
+          source: 'ECB/Frankfurter',
+          fetchedAt: Date.now(),
+        };
+        fxCache.set(code, entry);
+        return { currency: code, ...entry, fallback: false };
+      }
+    }
+  } catch {
+    // fallback
+  }
+
+  return {
+    currency: code,
+    rate: cached?.rate || FALLBACK_RATES[code] || 7.25,
+    updated_at: cached?.updated_at || '',
+    source: 'fallback',
+    fallback: true,
+  };
+}
+
 // Login (public)
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body || {};
@@ -71,6 +141,14 @@ app.use('/api', (req, res, next) => {
 
 app.get('/api/auth/me', (req, res) => {
   res.json({ user: req.user });
+});
+
+// Live FX rate to CNY
+app.get('/api/fx/rate', async (req, res) => {
+  const currency = String(req.query.currency || 'USD').toUpperCase();
+  const force = req.query.force === '1' || req.query.force === 'true';
+  const result = await fetchLiveCnyRate(currency, force);
+  res.json(result);
 });
 
 app.post('/api/auth/change-password', (req, res) => {

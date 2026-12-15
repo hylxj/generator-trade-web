@@ -64,6 +64,11 @@ export const api = {
     return type === 'db' ? `/api/system/backup?token=${token}` : `/api/system/export-json?token=${token}`;
   },
 
+  getFxRate: (currency: string, force = false) =>
+    request<{ currency: string; rate: number; updated_at: string; source: string; fallback: boolean }>(
+      `/api/fx/rate?currency=${encodeURIComponent(currency)}${force ? '&force=1' : ''}`
+    ),
+
   getDashboard: () => request<DashboardData>('/api/dashboard'),
 
   getCompany: () => request<CompanyProfile>('/api/company'),
