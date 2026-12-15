@@ -271,8 +271,10 @@ export function registerSiteSyncRoutes(
         '-o', `UserKnownHostsFile=${SITE_SSH_KNOWN_HOSTS}`,
         '-o', 'StrictHostKeyChecking=yes',
         '-o', 'BatchMode=yes',
+        '-o', 'LogLevel=ERROR',
         '-o', 'ConnectTimeout=10',
       ];
+      const sshCmdStr = `ssh ${sshOpts.join(' ')}`;
 
       await runCmd('ssh', [
         ...sshOpts,
@@ -284,15 +286,17 @@ export function registerSiteSyncRoutes(
         ...sshOpts,
         catalogLocal,
         `${SITE_SSH_HOST}:${SITE_REMOTE_DIR}/data/catalog.json`,
-      ]);
+      ], 30000);
 
       if (uploadedImages.length > 0) {
-        const imgPaths = uploadedImages.map((f) => path.join(imgDir, f));
-        await runCmd('scp', [
-          ...sshOpts,
-          ...imgPaths,
+        // Incremental rsync: only transfers new/changed photos (sub-second on subsequent publishes!)
+        await runCmd('rsync', [
+          '-a',
+          '--checksum',
+          '-e', sshCmdStr,
+          `${imgDir}/`,
           `${SITE_SSH_HOST}:${SITE_REMOTE_DIR}/assets/erp/`,
-        ], 45000);
+        ], 180000);
       }
 
       const summary = `已同步 ${publicProducts.length} 款公开机型（含 ${uploadedImages.length} 张产品图）到 ${SITE_PUBLIC_URL}`;
