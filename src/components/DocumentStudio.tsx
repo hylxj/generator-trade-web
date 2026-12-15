@@ -119,6 +119,27 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const [sopVolt, setSopVolt] = useState('400/230V');
   const [sopFreq, setSopFreq] = useState('50Hz / 1500RPM');
   const [sopCanopy, setSopCanopy] = useState('Open Type');
+  const [prodPickerQuery, setProdPickerQuery] = useState('');
+
+  const PROD_GROUPS: { key: string; label: string }[] = [
+    { key: 'Cummins Series', label: '康明斯系列 (Cummins · 国外品牌)' },
+    { key: 'Perkins Series', label: '帕金斯系列 (Perkins · 国外品牌)' },
+    { key: 'Leiteng Series', label: '潍坊雷腾动力 (原厂直供)' },
+    { key: 'Yuchai Series', label: '玉柴系列 (Yuchai)' },
+    { key: 'Shangchai Series', label: '上柴系列 (Shangchai)' },
+    { key: 'Weichai Series', label: '潍柴系列 (Weichai)' },
+    { key: 'Portable Series', label: '风冷小型一体机 (3–15kW)' },
+  ];
+
+  const filteredPickerProducts = useMemo(() => {
+    const q = prodPickerQuery.trim().toLowerCase();
+    if (!q) return products;
+    const terms = q.split(/\s+/).filter(Boolean);
+    return products.filter((p) => {
+      const hay = `${p.sku} ${p.name_cn} ${p.name_en} ${p.category} ${p.power_kw} ${p.power_kva} ${p.engine_brand}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [products, prodPickerQuery]);
 
   const applySopToNotes = () => {
     const line = `Confirmed Technical Baseline: Voltage ${sopVolt}, Frequency ${sopFreq}, Enclosure: ${sopCanopy}, Duty: ${sopDuty}, Radiator: 40°C Aluminum (standard).`;
@@ -858,18 +879,54 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 </button>
               </div>
 
-              <select
-                value=""
-                onChange={(e) => handleAddProduct(e.target.value)}
-                className="w-full border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2 text-sm text-blue-900 font-medium"
-              >
-                <option value="">+ 从发电机机型库快速添加（自动带出规格/HS编码/CBM/毛净重）</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.sku}] {p.name_en} — ${p.unit_price} ({p.cbm} CBM)
+              <div className="space-y-2">
+                <input
+                  type="search"
+                  value={prodPickerQuery}
+                  onChange={(e) => setProdPickerQuery(e.target.value)}
+                  placeholder="快速筛品牌/功率（如：康明斯 100 / 帕金斯 50 / 玉柴 300 / 短轴 / 足功率）..."
+                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <select
+                  value=""
+                  onChange={(e) => {
+                    handleAddProduct(e.target.value);
+                  }}
+                  className="w-full border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2 text-sm text-blue-900 font-medium"
+                >
+                  <option value="">
+                    + 从发电机机型库快速添加（中文选机，自动带出纯英文报价品名与规格 · 共 {filteredPickerProducts.length} 款）
                   </option>
-                ))}
-              </select>
+                  {PROD_GROUPS.map((grp) => {
+                    const grpItems = filteredPickerProducts.filter((p) => p.category === grp.key);
+                    if (!grpItems.length) return null;
+                    return (
+                      <optgroup key={grp.key} label={grp.label}>
+                        {grpItems.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{p.sku}] {p.name_cn || p.name_en} — ${Number(p.unit_price).toLocaleString()}
+                            {isAdmin && p.cost_cny ? ` (含+${Number(p.markup_pct ?? 18)}%, 底价¥${Number(p.cost_cny).toLocaleString()})` : ''} | {p.cbm} CBM
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                  {(() => {
+                    const knownKeys = new Set(PROD_GROUPS.map((g) => g.key));
+                    const others = filteredPickerProducts.filter((p) => !knownKeys.has(p.category));
+                    if (!others.length) return null;
+                    return (
+                      <optgroup label="其他机型 / 选配件">
+                        {others.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{p.sku}] {p.name_cn || p.name_en} — ${Number(p.unit_price).toLocaleString()} | {p.cbm} CBM
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })()}
+                </select>
+              </div>
 
               <div className="space-y-2.5">
                 {items.map((it, idx) => (
@@ -885,7 +942,9 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                         />
                       </div>
                       <div className="flex-1">
-                        <span className="block text-[10px] text-slate-400 mb-0.5">英文品名</span>
+                        <span className="block text-[10px] text-slate-400 mb-0.5 truncate" title={it.name_cn || ''}>
+                          英文品名（对外展示，不含中文）{it.name_cn ? ` · 内部对照：${it.name_cn}` : ''}
+                        </span>
                         <input
                           value={it.name_en}
                           onChange={(e) => updateItem(idx, { name_en: e.target.value })}
