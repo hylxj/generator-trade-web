@@ -326,9 +326,9 @@ export function seedInitialData() {
         'Chengdu, Sichuan Province, China',
         '中国四川省成都市',
         'Sales Director',
-        '+86-138-0000-8888',
-        'sales@dinggang-power.com',
-        'www.dinggang-power.com',
+        '+86 17711023885',
+        'dinggang4500@gmail.com',
+        'https://www.dinggangpower.com',
         '91510100MA1XXXXXX8',
         '5101960088',
         'CHENGDU DINGGANG ZHUOYUE TECHNOLOGY CO., LTD.',
@@ -365,10 +365,12 @@ export function seedInitialData() {
         bank_address = CASE
           WHEN bank_address LIKE '%Taizhou%' OR bank_address = 'China Branch'
           THEN 'Chengdu, Sichuan, China' ELSE bank_address END,
+        phone = CASE
+          WHEN phone = '+86-138-0000-8888' THEN '+86 17711023885' ELSE phone END,
         email = CASE
-          WHEN email = 'sales@powermax-gen.com' THEN 'sales@dinggang-power.com' ELSE email END,
+          WHEN email IN ('sales@powermax-gen.com', 'sales@dinggang-power.com') THEN 'dinggang4500@gmail.com' ELSE email END,
         website = CASE
-          WHEN website = 'www.powermax-gen.com' THEN 'www.dinggang-power.com' ELSE website END,
+          WHEN website IN ('www.powermax-gen.com', 'www.dinggang-power.com') THEN 'https://www.dinggangpower.com' ELSE website END,
         logo_url = CASE WHEN logo_url IN ('', '/company-logo.jpg') THEN './company-logo.jpg' ELSE logo_url END
       WHERE id = 1
     `).run();
