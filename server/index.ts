@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, dbPath, uploadsDir } from './db.js';
-import { hashPassword, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
+import { hashPassword, normalizeRole, parseCookie, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
+import { getKbVisibleCount, registerKbRoutes } from './kb.js';
 
 declare global {
   namespace Express {
@@ -25,11 +26,38 @@ function isAdmin(req: express.Request): boolean {
   return req.user?.role === 'admin';
 }
 
+function isOperator(req: express.Request): boolean {
+  return req.user?.role === 'operator';
+}
+
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (!isAdmin(req)) {
     return res.status(403).json({ error: '仅管理员可执行此操作' });
   }
   next();
+}
+
+function requireSalesOrAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (isOperator(req)) {
+    return res.status(403).json({ error: '运营角色无权访问客户与订单数据' });
+  }
+  next();
+}
+
+function canAccessCustomer(req: express.Request, customerId: number): { ok: boolean; status?: number; error?: string } {
+  if (isOperator(req)) return { ok: false, status: 403, error: '运营角色无权访问客户数据' };
+  const row = db.prepare('SELECT owner_id FROM customers WHERE id = ?').get(customerId) as any;
+  if (!row) return { ok: false, status: 404, error: '客户不存在' };
+  if (!isAdmin(req) && row.owner_id !== req.user!.uid) return { ok: false, status: 403, error: '无权访问他人客户' };
+  return { ok: true };
+}
+
+function canAccessOrder(req: express.Request, orderId: number): { ok: boolean; status?: number; error?: string } {
+  if (isOperator(req)) return { ok: false, status: 403, error: '运营角色无权访问订单数据' };
+  const row = db.prepare('SELECT owner_id FROM orders WHERE id = ?').get(orderId) as any;
+  if (!row) return { ok: false, status: 404, error: 'Order not found' };
+  if (!isAdmin(req) && row.owner_id !== req.user!.uid) return { ok: false, status: 403, error: '无权访问他人订单' };
+  return { ok: true };
 }
 
 // Health check (public)
@@ -107,7 +135,63 @@ async function fetchLiveCnyRate(currency: string, force = false) {
   };
 }
 
-// Login (public)
+const SSO_COOKIE = 'dg_session';
+
+function extractAuthPayload(req: express.Request): TokenPayload | null {
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  const cookieToken = parseCookie(req.headers.cookie, SSO_COOKIE);
+  const payload = verifyToken(bearer || cookieToken || queryToken);
+  if (!payload) return null;
+  const row = db.prepare('SELECT id, username, display_name, role, active FROM users WHERE id = ?').get(payload.uid) as any;
+  if (!row || !row.active) return null;
+  return {
+    uid: row.id,
+    username: row.username,
+    display_name: row.display_name,
+    role: normalizeRole(row.role),
+    exp: payload.exp,
+  };
+}
+
+function isLocalRequest(req: express.Request): boolean {
+  const ip = String(req.ip || req.socket.remoteAddress || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+// Internal localhost-only read-only data bridge (for Promo Studio & KB on the same server)
+app.get('/api/internal/company', (req, res) => {
+  if (!isLocalRequest(req)) return res.status(403).json({ error: 'internal only' });
+  const row = db.prepare('SELECT * FROM company_profile WHERE id = 1').get() as any;
+  res.json(row || {});
+});
+
+app.get('/api/internal/products', (req, res) => {
+  if (!isLocalRequest(req)) return res.status(403).json({ error: 'internal only' });
+  const rows = db
+    .prepare(
+      'SELECT id, sku, name_en, name_cn, category, power_kva, power_kw, engine_brand, alternator_brand, voltage_freq, unit, unit_price, dimension_mm, cbm, net_weight, gross_weight, image_url, specs, updated_at FROM products ORDER BY id DESC'
+    )
+    .all();
+  res.json({ count: rows.length, products: rows });
+});
+
+// Knowledge Base APIs (/api/internal/kb/search, /api/kb/*, /kb/api/*)
+registerKbRoutes(app, { extractAuthPayload, isLocalRequest });
+
+// Nginx auth_request SSO verifier (returns 200 + user headers or 401)
+app.get('/api/auth/verify', (req, res) => {
+  const payload = extractAuthPayload(req);
+  if (!payload) return res.status(401).end();
+  res.setHeader('X-Auth-Uid', String(payload.uid));
+  res.setHeader('X-Auth-User', payload.username);
+  res.setHeader('X-Auth-Role', payload.role);
+  res.setHeader('X-Auth-Name', encodeURIComponent(payload.display_name || payload.username));
+  return res.status(200).end();
+});
+
+// Login (public) — issues both Bearer token and HttpOnly SSO cookie across /, /erp, /studio, /kb
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body || {};
   const user = db
@@ -120,18 +204,21 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(403).json({ error: '该账号已被停用，请联系管理员' });
   }
   const token = signToken(user);
+  res.setHeader('Set-Cookie', `${SSO_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`);
   res.json({
     token,
-    user: { id: user.id, username: user.username, display_name: user.display_name, role: user.role },
+    user: { id: user.id, username: user.username, display_name: user.display_name, role: normalizeRole(user.role) },
   });
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', `${SSO_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  res.json({ ok: true });
 });
 
 // Auth guard for all remaining /api/* endpoints
 app.use('/api', (req, res, next) => {
-  const authHeader = req.headers.authorization || '';
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
-  const payload = verifyToken(bearer || queryToken);
+  const payload = extractAuthPayload(req);
   if (!payload) {
     return res.status(401).json({ error: '未登录或登录已过期，请重新登录' });
   }
@@ -141,6 +228,35 @@ app.use('/api', (req, res, next) => {
 
 app.get('/api/auth/me', (req, res) => {
   res.json({ user: req.user });
+});
+
+app.get('/api/portal/summary', (req, res) => {
+  const admin = isAdmin(req);
+  const op = isOperator(req);
+  const uid = req.user!.uid;
+  const products = Number((db.prepare('SELECT COUNT(*) AS c FROM products').get() as any)?.c || 0);
+  const customers = op
+    ? 0
+    : Number(
+        (
+          (admin
+            ? db.prepare('SELECT COUNT(*) AS c FROM customers').get()
+            : db.prepare('SELECT COUNT(*) AS c FROM customers WHERE owner_id = ?').get(uid)) as any
+        )?.c || 0
+      );
+  const orders = op
+    ? 0
+    : Number(
+        (
+          (admin
+            ? db.prepare('SELECT COUNT(*) AS c FROM orders').get()
+            : db.prepare('SELECT COUNT(*) AS c FROM orders WHERE owner_id = ?').get(uid)) as any
+        )?.c || 0
+      );
+  const users = Number((db.prepare('SELECT COUNT(*) AS c FROM users WHERE active = 1').get() as any)?.c || 0);
+  const kb_docs = getKbVisibleCount(admin);
+  const company = (db.prepare('SELECT name_cn, name_en, website, phone, email FROM company_profile WHERE id = 1').get() as any) || {};
+  res.json({ user: req.user, counts: { products, customers, orders, users, kb_docs }, company });
 });
 
 // Live FX rate to CNY
@@ -179,7 +295,7 @@ app.post('/api/users', requireAdmin, (req, res) => {
   try {
     const info = db
       .prepare('INSERT INTO users (username, password_hash, display_name, role, active) VALUES (?, ?, ?, ?, 1)')
-      .run(uname, hashPassword(String(password)), String(display_name || uname), role === 'admin' ? 'admin' : 'sales');
+      .run(uname, hashPassword(String(password)), String(display_name || uname), normalizeRole(role));
     res.status(201).json(db.prepare('SELECT id, username, display_name, role, active, created_at FROM users WHERE id = ?').get(info.lastInsertRowid));
   } catch (err: any) {
     res.status(400).json({ error: err?.message?.includes('UNIQUE') ? '用户名已存在' : err?.message || '创建失败' });
@@ -197,7 +313,7 @@ app.put('/api/users/:id', requireAdmin, (req, res) => {
     if (!existing) return res.status(404).json({ error: '用户不存在' });
     db.prepare('UPDATE users SET display_name = ?, role = ?, active = ? WHERE id = ?').run(
       display_name !== undefined ? String(display_name) : existing.display_name,
-      role === 'admin' || role === 'sales' ? role : existing.role,
+      role !== undefined ? normalizeRole(role) : existing.role,
       active !== undefined ? (active ? 1 : 0) : existing.active,
       id
     );
@@ -297,7 +413,7 @@ app.put('/api/company', requireAdmin, (req, res) => {
 });
 
 // Customers CRUD (role scoped)
-app.get('/api/customers', (req, res) => {
+app.get('/api/customers', requireSalesOrAdmin, (req, res) => {
   const q = String(req.query.q || '').trim();
   const admin = isAdmin(req);
   const uid = req.user!.uid;
@@ -325,7 +441,7 @@ app.get('/api/customers', (req, res) => {
   res.json(rows);
 });
 
-app.post('/api/customers', (req, res) => {
+app.post('/api/customers', requireSalesOrAdmin, (req, res) => {
   const b = req.body;
   const info = db.prepare(`
     INSERT INTO customers (
@@ -340,7 +456,7 @@ app.post('/api/customers', (req, res) => {
   res.status(201).json(db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid));
 });
 
-app.put('/api/customers/:id', (req, res) => {
+app.put('/api/customers/:id', requireSalesOrAdmin, (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT owner_id FROM customers WHERE id = ?').get(id) as any;
   if (!existing) return res.status(404).json({ error: '客户不存在' });
@@ -361,7 +477,7 @@ app.put('/api/customers/:id', (req, res) => {
   res.json(db.prepare('SELECT * FROM customers WHERE id = ?').get(id));
 });
 
-app.delete('/api/customers/:id', (req, res) => {
+app.delete('/api/customers/:id', requireSalesOrAdmin, (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT owner_id FROM customers WHERE id = ?').get(id) as any;
   if (!existing) return res.status(404).json({ error: '客户不存在' });
@@ -370,13 +486,18 @@ app.delete('/api/customers/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/customers/:id/followups', (req, res) => {
-  const rows = db.prepare('SELECT * FROM customer_followups WHERE customer_id = ? ORDER BY created_at DESC, id DESC').all(Number(req.params.id));
+app.get('/api/customers/:id/followups', requireSalesOrAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const access = canAccessCustomer(req, id);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
+  const rows = db.prepare('SELECT * FROM customer_followups WHERE customer_id = ? ORDER BY created_at DESC, id DESC').all(id);
   res.json(rows);
 });
 
-app.post('/api/customers/:id/followups', (req, res) => {
+app.post('/api/customers/:id/followups', requireSalesOrAdmin, (req, res) => {
   const id = Number(req.params.id);
+  const access = canAccessCustomer(req, id);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   const { content, next_action } = req.body;
   const info = db.prepare('INSERT INTO customer_followups (customer_id, content, next_action) VALUES (?, ?, ?)').run(id, content || '', next_action || '');
   db.prepare("UPDATE customers SET updated_at = datetime('now', 'localtime') WHERE id = ?").run(id);
@@ -402,7 +523,7 @@ app.get('/api/products', (req, res) => {
   res.json(rows);
 });
 
-app.post('/api/products', (req, res) => {
+app.post('/api/products', requireAdmin, (req, res) => {
   const b = req.body;
   try {
     const info = db.prepare(`
@@ -428,7 +549,7 @@ app.post('/api/products', (req, res) => {
   }
 });
 
-app.put('/api/products/:id', (req, res) => {
+app.put('/api/products/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const b = req.body;
   const existing = db.prepare('SELECT cost_cny FROM products WHERE id = ?').get(id) as any;
@@ -458,7 +579,7 @@ app.put('/api/products/:id', (req, res) => {
   }
 });
 
-app.delete('/api/products/:id', (req, res) => {
+app.delete('/api/products/:id', requireAdmin, (req, res) => {
   db.prepare('DELETE FROM products WHERE id = ?').run(Number(req.params.id));
   res.json({ ok: true });
 });
@@ -543,7 +664,7 @@ function syncOrderPaymentsTotal(orderId: number) {
   );
 }
 
-app.get('/api/orders', (req, res) => {
+app.get('/api/orders', requireSalesOrAdmin, (req, res) => {
   const q = String(req.query.q || '').trim();
   const status = String(req.query.status || '').trim();
   const admin = isAdmin(req);
@@ -590,7 +711,7 @@ app.get('/api/orders', (req, res) => {
   res.json(enriched);
 });
 
-app.get('/api/orders/:id', (req, res) => {
+app.get('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
   const id = Number(req.params.id);
   const data = getOrderWithItems(id, isAdmin(req));
   if (!data) return res.status(404).json({ error: 'Order not found' });
@@ -598,7 +719,7 @@ app.get('/api/orders/:id', (req, res) => {
   res.json(data);
 });
 
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', requireSalesOrAdmin, (req, res) => {
   const b = req.body;
   const docNo = b.doc_no?.trim() || generateDocNo();
   const items = Array.isArray(b.items) ? b.items : [];
@@ -649,7 +770,7 @@ app.post('/api/orders', (req, res) => {
   }
 });
 
-app.put('/api/orders/:id', (req, res) => {
+app.put('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT owner_id, domestic_cost_cny FROM orders WHERE id = ?').get(id) as any;
   if (!existing) return res.status(404).json({ error: 'Order not found' });
@@ -701,7 +822,7 @@ app.put('/api/orders/:id', (req, res) => {
   }
 });
 
-app.post('/api/orders/:id/duplicate', (req, res) => {
+app.post('/api/orders/:id/duplicate', requireSalesOrAdmin, (req, res) => {
   const src = getOrderWithItems(Number(req.params.id), true) as any;
   if (!src) return res.status(404).json({ error: 'Order not found' });
   if (!isAdmin(req) && src.owner_id !== req.user!.uid) return res.status(403).json({ error: '无权复制他人订单' });
@@ -736,7 +857,7 @@ app.post('/api/orders/:id/duplicate', (req, res) => {
   }
 });
 
-app.delete('/api/orders/:id', (req, res) => {
+app.delete('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT owner_id FROM orders WHERE id = ?').get(id) as any;
   if (!existing) return res.status(404).json({ error: 'Order not found' });
@@ -746,13 +867,18 @@ app.delete('/api/orders/:id', (req, res) => {
 });
 
 // Order Payments Ledger
-app.get('/api/orders/:id/payments', (req, res) => {
-  const rows = db.prepare('SELECT * FROM order_payments WHERE order_id = ? ORDER BY pay_date DESC, id DESC').all(Number(req.params.id));
+app.get('/api/orders/:id/payments', requireSalesOrAdmin, (req, res) => {
+  const orderId = Number(req.params.id);
+  const access = canAccessOrder(req, orderId);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
+  const rows = db.prepare('SELECT * FROM order_payments WHERE order_id = ? ORDER BY pay_date DESC, id DESC').all(orderId);
   res.json(rows);
 });
 
-app.post('/api/orders/:id/payments', (req, res) => {
+app.post('/api/orders/:id/payments', requireSalesOrAdmin, (req, res) => {
   const orderId = Number(req.params.id);
+  const access = canAccessOrder(req, orderId);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   const b = req.body;
   const info = db.prepare(`
     INSERT INTO order_payments (order_id, pay_type, pay_date, currency, amount, exchange_rate, bank_fee, reference_no, receipt_url, notes)
@@ -773,23 +899,30 @@ app.post('/api/orders/:id/payments', (req, res) => {
   res.status(201).json(db.prepare('SELECT * FROM order_payments WHERE id = ?').get(info.lastInsertRowid));
 });
 
-app.delete('/api/orders/:id/payments/:pid', (req, res) => {
+app.delete('/api/orders/:id/payments/:pid', requireSalesOrAdmin, (req, res) => {
   const orderId = Number(req.params.id);
+  const access = canAccessOrder(req, orderId);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   db.prepare('DELETE FROM order_payments WHERE id = ? AND order_id = ?').run(Number(req.params.pid), orderId);
   syncOrderPaymentsTotal(orderId);
   res.json({ ok: true });
 });
 
 // Order Attachments Archive
-app.get('/api/orders/:id/attachments', (req, res) => {
+app.get('/api/orders/:id/attachments', requireSalesOrAdmin, (req, res) => {
+  const orderId = Number(req.params.id);
+  const access = canAccessOrder(req, orderId);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   const rows = db
     .prepare('SELECT id, order_id, category, file_name, mime_type, file_size, notes, created_at FROM order_attachments WHERE order_id = ? ORDER BY id DESC')
-    .all(Number(req.params.id));
+    .all(orderId);
   res.json(rows);
 });
 
-app.post('/api/orders/:id/attachments', (req, res) => {
+app.post('/api/orders/:id/attachments', requireSalesOrAdmin, (req, res) => {
   const orderId = Number(req.params.id);
+  const access = canAccessOrder(req, orderId);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   const { category, file_name, mime_type, data_base64, notes } = req.body || {};
   if (!file_name || !data_base64) {
     return res.status(400).json({ error: '缺少文件内容' });
@@ -812,24 +945,47 @@ app.post('/api/orders/:id/attachments', (req, res) => {
   );
 });
 
-app.get('/api/attachments/:attId/download', (req, res) => {
+app.get('/api/attachments/:attId/download', requireSalesOrAdmin, (req, res) => {
   const att = db.prepare('SELECT * FROM order_attachments WHERE id = ?').get(Number(req.params.attId)) as any;
   if (!att) return res.status(404).json({ error: '附件不存在' });
+  const access = canAccessOrder(req, Number(att.order_id));
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   const filePath = path.join(uploadsDir, att.stored_name);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: '文件已丢失' });
   res.download(filePath, att.file_name);
 });
 
-app.delete('/api/orders/:id/attachments/:attId', (req, res) => {
+app.delete('/api/orders/:id/attachments/:attId', requireSalesOrAdmin, (req, res) => {
+  const orderId = Number(req.params.id);
+  const access = canAccessOrder(req, orderId);
+  if (!access.ok) return res.status(access.status!).json({ error: access.error });
   const att = db
     .prepare('SELECT * FROM order_attachments WHERE id = ? AND order_id = ?')
-    .get(Number(req.params.attId), Number(req.params.id)) as any;
+    .get(Number(req.params.attId), orderId) as any;
   if (att) {
     const filePath = path.join(uploadsDir, att.stored_name);
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     db.prepare('DELETE FROM order_attachments WHERE id = ?').run(att.id);
   }
   res.json({ ok: true });
+});
+
+// Unified Portal & Login pages (used when mounted behind Nginx at /, /login, /kb)
+const portalDir = path.resolve(process.cwd(), 'portal');
+app.get('/login', (_req, res) => {
+  const f = path.join(portalDir, 'login.html');
+  if (fs.existsSync(f)) return res.sendFile(f);
+  return res.status(404).send('login page not found');
+});
+app.get('/portal', (_req, res) => {
+  const f = path.join(portalDir, 'index.html');
+  if (fs.existsSync(f)) return res.sendFile(f);
+  return res.status(404).send('portal page not found');
+});
+app.get(['/kb', '/kb/{*splat}'], (_req, res) => {
+  const f = path.join(portalDir, 'kb.html');
+  if (fs.existsSync(f)) return res.sendFile(f);
+  return res.status(404).send('kb page not found');
 });
 
 // Serve built frontend in production

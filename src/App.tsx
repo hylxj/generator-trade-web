@@ -23,10 +23,6 @@ export function App() {
     setOnUnauthorized(() => {
       setUser(null);
     });
-    if (!getAuthToken()) {
-      setCheckingAuth(false);
-      return;
-    }
     api
       .me()
       .then((res) => setUser(res.user))
@@ -47,6 +43,7 @@ export function App() {
   }, [tab, user]);
 
   const handleLogout = () => {
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     setAuthToken('');
     setUser(null);
     setDashboard(null);
@@ -64,7 +61,7 @@ export function App() {
     return <Login onSuccess={(u) => setUser(u)} />;
   }
 
-  const isAdmin = user.role !== 'sales';
+  const isAdmin = user.role === 'admin';
 
   const openNewOrder = () => {
     setEditingOrderId(null);

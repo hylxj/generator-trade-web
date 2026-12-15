@@ -7,6 +7,8 @@ const dataDir = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 fs.mkdirSync(dataDir, { recursive: true });
 export const uploadsDir = path.join(dataDir, 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
+export const kbFilesDir = path.join(dataDir, 'kb_files');
+fs.mkdirSync(kbFilesDir, { recursive: true });
 
 export const dbPath = path.join(dataDir, 'trade.db');
 export const db = new DatabaseSync(dbPath);
@@ -192,7 +194,56 @@ db.exec(`
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
+
+  CREATE TABLE IF NOT EXISTS kb_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    stored_name TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    file_size INTEGER NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT 'other',
+    visibility TEXT NOT NULL DEFAULT 'internal',
+    tags TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    content_text TEXT NOT NULL DEFAULT '',
+    uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_kb_documents_category ON kb_documents(category);
+  CREATE INDEX IF NOT EXISTS idx_kb_documents_visibility ON kb_documents(visibility);
 `);
+
+try {
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(
+      title,
+      file_name,
+      tags,
+      summary,
+      content_text,
+      content='kb_documents',
+      content_rowid='id'
+    );
+    CREATE TRIGGER IF NOT EXISTS kb_documents_ai AFTER INSERT ON kb_documents BEGIN
+      INSERT INTO kb_fts(rowid, title, file_name, tags, summary, content_text)
+      VALUES (new.id, new.title, new.file_name, new.tags, new.summary, new.content_text);
+    END;
+    CREATE TRIGGER IF NOT EXISTS kb_documents_ad AFTER DELETE ON kb_documents BEGIN
+      INSERT INTO kb_fts(kb_fts, rowid, title, file_name, tags, summary, content_text)
+      VALUES ('delete', old.id, old.title, old.file_name, old.tags, old.summary, old.content_text);
+    END;
+    CREATE TRIGGER IF NOT EXISTS kb_documents_au AFTER UPDATE ON kb_documents BEGIN
+      INSERT INTO kb_fts(kb_fts, rowid, title, file_name, tags, summary, content_text)
+      VALUES ('delete', old.id, old.title, old.file_name, old.tags, old.summary, old.content_text);
+      INSERT INTO kb_fts(rowid, title, file_name, tags, summary, content_text)
+      VALUES (new.id, new.title, new.file_name, new.tags, new.summary, new.content_text);
+    END;
+  `);
+} catch (err) {
+  console.warn('[KB] FTS5 unavailable, falling back to LIKE search:', err);
+}
 
 function ensureColumn(table: string, col: string, ddl: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

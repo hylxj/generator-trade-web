@@ -21,7 +21,7 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
   const [newUname, setNewUname] = useState('');
   const [newDisplay, setNewDisplay] = useState('');
   const [newUserPwd, setNewUserPwd] = useState('');
-  const [newRole, setNewRole] = useState<'sales' | 'admin'>('sales');
+  const [newRole, setNewRole] = useState<'sales' | 'operator' | 'admin'>('sales');
   const [teamMsg, setTeamMsg] = useState('');
 
   useEffect(() => {
@@ -410,10 +410,11 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
             />
             <select
               value={newRole}
-              onChange={(e) => setNewRole(e.target.value as 'sales' | 'admin')}
+              onChange={(e) => setNewRole(e.target.value as 'sales' | 'operator' | 'admin')}
               className="border border-slate-200 bg-white rounded-lg px-2.5 py-1.5 text-xs"
             >
-              <option value="sales">业务员 (隐藏底价)</option>
+              <option value="sales">业务员 (仅看自己客户/隐藏底价)</option>
+              <option value="operator">内容运营 (视频智能体/公开资料)</option>
               <option value="admin">管理员 (全部权限)</option>
             </select>
             <button
@@ -431,8 +432,8 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
                 <div className="flex items-center gap-3">
                   <span className="font-mono font-semibold text-slate-900">{u.username}</span>
                   <span className="text-slate-600">{u.display_name}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${u.role === 'admin' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'}`}>
-                    {u.role === 'admin' ? '管理员' : '业务员'}
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${u.role === 'admin' ? 'bg-blue-50 text-blue-700' : u.role === 'operator' ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-700'}`}>
+                    {u.role === 'admin' ? '管理员' : u.role === 'operator' ? '内容运营' : '业务员'}
                   </span>
                   {!u.active && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-600 text-[11px]">已停用</span>}
                 </div>

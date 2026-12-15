@@ -1,6 +1,11 @@
 import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, Order, OrderAttachment, OrderPayment, Product } from './types';
 
 const TOKEN_KEY = 'gentrade_auth_token';
+const API_BASE = typeof window !== 'undefined' && window.location.pathname.startsWith('/erp') ? '/erp' : '';
+
+function apiUrl(url: string): string {
+  return url.startsWith('/api/') ? `${API_BASE}${url}` : url;
+}
 
 let onUnauthorizedCallback: (() => void) | null = null;
 
@@ -30,7 +35,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(apiUrl(url), { credentials: 'same-origin', ...options, headers });
   if (res.status === 401) {
     setAuthToken('');
     if (onUnauthorizedCallback && !url.includes('/api/auth/login')) {
@@ -113,7 +118,7 @@ export const api = {
 
   // Team users (admin)
   getUsers: () => request<AuthUser[]>('/api/users'),
-  createUser: (data: { username: string; password: string; display_name: string; role: 'admin' | 'sales' }) =>
+  createUser: (data: { username: string; password: string; display_name: string; role: 'admin' | 'sales' | 'operator' }) =>
     request<AuthUser>('/api/users', { method: 'POST', body: JSON.stringify(data) }),
   updateUser: (id: number, data: { display_name?: string; role?: 'admin' | 'sales'; active?: number; new_password?: string }) =>
     request<AuthUser>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),

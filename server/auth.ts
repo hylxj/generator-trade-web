@@ -35,12 +35,19 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
+export type UserRole = 'admin' | 'sales' | 'operator';
+
 export interface TokenPayload {
   uid: number;
   username: string;
   display_name: string;
-  role: 'admin' | 'sales';
+  role: UserRole;
   exp: number;
+}
+
+export function normalizeRole(role?: string): UserRole {
+  if (role === 'sales' || role === 'operator') return role;
+  return 'admin';
 }
 
 export function signToken(user: { id: number; username: string; display_name: string; role?: string }): string {
@@ -48,12 +55,23 @@ export function signToken(user: { id: number; username: string; display_name: st
     uid: user.id,
     username: user.username,
     display_name: user.display_name,
-    role: user.role === 'sales' ? 'sales' : 'admin',
+    role: normalizeRole(user.role),
     exp: Date.now() + TOKEN_TTL_MS,
   };
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
   return `${body}.${sig}`;
+}
+
+export function parseCookie(cookieHeader: string | undefined, name: string): string {
+  if (!cookieHeader) return '';
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return '';
 }
 
 export function verifyToken(token: string): TokenPayload | null {
