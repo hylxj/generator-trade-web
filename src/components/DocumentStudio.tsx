@@ -538,40 +538,54 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
 
               <div className="grid grid-cols-2 gap-2.5 text-sm">
                 <div className="col-span-2">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">买方公司全称 *</label>
                   <input
-                    placeholder="买方公司全称 *"
+                    placeholder="买方公司全称"
                     value={order.buyer_company}
                     onChange={(e) => setOrder({ ...order, buyer_company: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
                   />
                 </div>
-                <input
-                  placeholder="联系人"
-                  value={order.buyer_contact}
-                  onChange={(e) => setOrder({ ...order, buyer_contact: e.target.value })}
-                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
-                />
-                <input
-                  placeholder="国家/地区"
-                  value={order.buyer_country}
-                  onChange={(e) => setOrder({ ...order, buyer_country: e.target.value })}
-                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
-                />
-                <input
-                  placeholder="邮箱"
-                  value={order.buyer_email}
-                  onChange={(e) => setOrder({ ...order, buyer_email: e.target.value })}
-                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
-                />
-                <input
-                  placeholder="VAT / 税号"
-                  value={order.buyer_tax_id}
-                  onChange={(e) => setOrder({ ...order, buyer_tax_id: e.target.value })}
-                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
-                />
-                <div className="col-span-2">
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">联系人</label>
                   <input
-                    placeholder="买方详细地址"
+                    placeholder="联系人姓名"
+                    value={order.buyer_contact}
+                    onChange={(e) => setOrder({ ...order, buyer_contact: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">国家 / 地区</label>
+                  <input
+                    placeholder="目的国家或地区"
+                    value={order.buyer_country}
+                    onChange={(e) => setOrder({ ...order, buyer_country: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">客户邮箱</label>
+                  <input
+                    placeholder="Email"
+                    value={order.buyer_email}
+                    onChange={(e) => setOrder({ ...order, buyer_email: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">VAT / 税号 / 注册号</label>
+                  <input
+                    placeholder="税号或公司注册编号"
+                    value={order.buyer_tax_id}
+                    onChange={(e) => setOrder({ ...order, buyer_tax_id: e.target.value })}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] text-slate-500 mb-0.5">买方详细地址</label>
+                  <input
+                    placeholder="买方注册/收货地址"
                     value={order.buyer_address}
                     onChange={(e) => setOrder({ ...order, buyer_address: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
@@ -713,22 +727,25 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
                     {Math.max(0, totals.grandTotal - Number(order.deposit_paid || 0) - Number(order.balance_paid || 0)).toLocaleString()}
                   </div>
                 </div>
-                <div className="col-span-3">
-                  <label className="block text-[11px] text-slate-500 mb-0.5">唛头 (Shipping Marks) / 特别备注</label>
-                  <div className="grid grid-cols-2 gap-2">
+                <div className="col-span-3 grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">唛头 (Shipping Marks)</label>
                     <textarea
                       rows={2}
-                      placeholder="唛头"
+                      placeholder="外箱唛头"
                       value={order.shipping_marks}
                       onChange={(e) => setOrder({ ...order, shipping_marks: e.target.value })}
-                      className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
+                      className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">单据特别备注 (Remarks)</label>
                     <textarea
                       rows={2}
-                      placeholder="单据特别备注"
+                      placeholder="特别约定或备注"
                       value={order.notes}
                       onChange={(e) => setOrder({ ...order, notes: e.target.value })}
-                      className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
+                      className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs"
                     />
                   </div>
                 </div>
@@ -763,32 +780,42 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
               <div className="space-y-2.5">
                 {items.map((it, idx) => (
                   <div key={idx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        value={it.sku}
-                        onChange={(e) => updateItem(idx, { sku: e.target.value })}
-                        placeholder="型号"
-                        className="w-24 border border-slate-200 rounded px-2 py-1 text-xs font-mono bg-white"
-                      />
-                      <input
-                        value={it.name_en}
-                        onChange={(e) => updateItem(idx, { name_en: e.target.value })}
-                        placeholder="英文品名"
-                        className="flex-1 border border-slate-200 rounded px-2 py-1 text-xs font-medium bg-white"
-                      />
+                    <div className="flex items-end gap-2">
+                      <div className="w-28">
+                        <span className="block text-[10px] text-slate-400 mb-0.5">型号 / SKU</span>
+                        <input
+                          value={it.sku}
+                          onChange={(e) => updateItem(idx, { sku: e.target.value })}
+                          placeholder="型号"
+                          className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-mono bg-white"
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <span className="block text-[10px] text-slate-400 mb-0.5">英文品名</span>
+                        <input
+                          value={it.name_en}
+                          onChange={(e) => updateItem(idx, { name_en: e.target.value })}
+                          placeholder="英文品名"
+                          className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-medium bg-white"
+                        />
+                      </div>
                       <button
                         onClick={() => removeItem(idx)}
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        title="删除该行"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                    <input
-                      value={it.specs}
-                      onChange={(e) => updateItem(idx, { specs: e.target.value })}
-                      placeholder="技术规格（功率/发动机/电球/电压频率）"
-                      className="w-full border border-slate-200 rounded px-2 py-1 text-xs bg-white text-slate-600"
-                    />
+                    <div>
+                      <span className="block text-[10px] text-slate-400 mb-0.5">技术规格（功率 / 发动机 / 电球 / 电压频率）</span>
+                      <input
+                        value={it.specs}
+                        onChange={(e) => updateItem(idx, { specs: e.target.value })}
+                        placeholder="技术规格"
+                        className="w-full border border-slate-200 rounded px-2 py-1 text-xs bg-white text-slate-600"
+                      />
+                    </div>
                     <div className={`grid gap-2 text-xs ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'}`}>
                       <div>
                         <span className="text-[10px] text-slate-400">数量</span>
