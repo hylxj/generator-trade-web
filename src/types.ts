@@ -86,6 +86,9 @@ export interface Product {
   image_url: string;
   specs: string;
   publish_to_site?: number;
+  power_tier?: 'standard_80' | 'prime_100' | 'portable' | string;
+  markup_pct?: number;
+  fx_rate_used?: number;
 }
 
 export interface OrderItem {

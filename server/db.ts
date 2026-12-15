@@ -276,6 +276,9 @@ export function seedInitialData() {
   ensureColumn('products', 'cost_cny', 'REAL NOT NULL DEFAULT 0');
   ensureColumn('products', 'rebate_rate', 'REAL NOT NULL DEFAULT 13');
   ensureColumn('products', 'publish_to_site', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('products', 'power_tier', "TEXT NOT NULL DEFAULT 'standard_80'");
+  ensureColumn('products', 'markup_pct', 'REAL NOT NULL DEFAULT 18');
+  ensureColumn('products', 'fx_rate_used', 'REAL NOT NULL DEFAULT 6.7017');
 
   ensureColumn('customers', 'owner_id', 'INTEGER NOT NULL DEFAULT 1');
 

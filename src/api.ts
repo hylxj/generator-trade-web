@@ -103,6 +103,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ publish_to_site }),
     }),
+  repriceProducts: (data: { markup_pct: number; use_live_fx?: boolean; fx_rate?: number }) =>
+    request<{ ok: boolean; updated: number; fx_rate: number; markup_pct: number; source: string }>('/api/products/reprice', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
   getSiteStatus: () =>
     request<{
       site_url: string;

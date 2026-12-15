@@ -68,8 +68,8 @@ function makeEmptyOrder(): Order {
     port_of_loading: 'Shanghai, China',
     port_of_discharge: '',
     transport_mode: 'By Sea',
-    payment_terms: '30% T/T deposit in advance, 70% balance before shipment',
-    delivery_time: '25 days after receiving 30% deposit',
+    payment_terms: '50% T/T deposit in advance, 50% balance before shipment',
+    delivery_time: '7-15 days after receiving 50% deposit',
     validity_days: 30,
     shipping_marks: 'N/M',
     bl_no: '',
@@ -113,6 +113,19 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const [emailModal, setEmailModal] = useState(false);
   const [emailType, setEmailType] = useState<'email_quote' | 'whatsapp_quote' | 'email_pi'>('email_quote');
   const [copiedTip, setCopiedTip] = useState(false);
+
+  // 4-step Export SOP Redline Check (internal helper, never printed unless user clicks apply)
+  const [sopDuty, setSopDuty] = useState('Standby / Backup (<10h/day)');
+  const [sopVolt, setSopVolt] = useState('400/230V');
+  const [sopFreq, setSopFreq] = useState('50Hz / 1500RPM');
+  const [sopCanopy, setSopCanopy] = useState('Open Type');
+
+  const applySopToNotes = () => {
+    const line = `Confirmed Technical Baseline: Voltage ${sopVolt}, Frequency ${sopFreq}, Enclosure: ${sopCanopy}, Duty: ${sopDuty}, Radiator: 40°C Aluminum (standard).`;
+    const prev = (order.notes || '').trim();
+    const cleaned = prev.replace(/Confirmed Technical Baseline:[^\n]*/g, '').trim();
+    setOrder({ ...order, notes: cleaned ? `${line}\n${cleaned}` : line });
+  };
 
   useEffect(() => {
     Promise.all([api.getCompany(), api.getCustomers(), api.getProducts()]).then(([comp, custs, prods]) => {
@@ -615,6 +628,63 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm"
                   />
                 </div>
+              </div>
+            </div>
+
+            {/* 1.5 Export SOP Electrical Redline Check (Internal Only, Not Printed) */}
+            <div className="bg-rose-50/60 rounded-xl border border-rose-200 p-3.5 space-y-2.5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  出单红线核对（四步盘问 SOP · 成交前必确认电压与频率）
+                </div>
+                <button
+                  type="button"
+                  onClick={applySopToNotes}
+                  className="px-2.5 py-1 rounded-md bg-rose-600 text-white text-[11px] font-medium hover:bg-rose-700 cursor-pointer"
+                >
+                  写入订单备注
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div>
+                  <label className="block text-[10px] text-rose-700 mb-0.5">① 工况（备用/常用）</label>
+                  <select value={sopDuty} onChange={(e) => setSopDuty(e.target.value)} className="w-full border border-rose-200 rounded-md px-2 py-1 bg-white">
+                    <option value="Standby / Backup (<10h/day)">备用电源（默认80%标配）</option>
+                    <option value="Prime / Continuous (10h+/day)">常用连续10h+（100%足功率）</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-rose-700 mb-0.5">② 电压（硬参数）</label>
+                  <select value={sopVolt} onChange={(e) => setSopVolt(e.target.value)} className="w-full border border-rose-200 rounded-md px-2 py-1 bg-white">
+                    <option value="380/220V">380/220V</option>
+                    <option value="400/230V">400/230V</option>
+                    <option value="415/240V">415/240V</option>
+                    <option value="440/254V">440/254V</option>
+                    <option value="High Voltage 6.6kV/10kV">高压 6.6kV/10kV（定制）</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-rose-700 mb-0.5">③ 频率与转速（硬参数）</label>
+                  <select value={sopFreq} onChange={(e) => setSopFreq(e.target.value)} className="w-full border border-rose-200 rounded-md px-2 py-1 bg-white">
+                    <option value="50Hz / 1500RPM">50Hz · 1500RPM（常规）</option>
+                    <option value="60Hz / 1800RPM">60Hz · 1800RPM（需调速定制）</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-rose-700 mb-0.5">④ 箱体形式</label>
+                  <select value={sopCanopy} onChange={(e) => setSopCanopy(e.target.value)} className="w-full border border-rose-200 rounded-md px-2 py-1 bg-white">
+                    <option value="Open Type">开架 Open（默认）</option>
+                    <option value="Rainproof Canopy">防雨罩（仅防雨不静音）</option>
+                    <option value="Silent Canopy (85-95dB@7m)">普通静音箱</option>
+                    <option value="Super Silent Canopy">超静音箱（定制）</option>
+                    <option value="Mobile Trailer">移动拖车 Trailer</option>
+                    <option value="Containerized">集装箱式 Container</option>
+                  </select>
+                </div>
+              </div>
+              <div className="text-[11px] text-rose-700/90">
+                提示：默认 40℃ 铝水箱 + 全铜无刷；严禁主动问客户“要70%/80%还是足功率”，默认按 80% 备用快速报价，连续运行 10h+ 选 100% 足功率。
               </div>
             </div>
 

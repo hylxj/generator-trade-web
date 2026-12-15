@@ -93,13 +93,16 @@ export const OrderExtrasPanel: React.FC<Props> = ({
   }, [order.id]);
 
   // Profit calculations (admin only)
+  // Per export SOP: EXW (factory pickup) CANNOT claim VAT export tax rebate (0% rebate); FOB/CIF/CFR/DDP can claim 13%.
   const items = order.items || [];
-  const rate = Number(order.exchange_rate || 7.25);
-  const rebateRate = Number(order.rebate_rate ?? 13);
+  const rate = Number(order.exchange_rate || 6.70);
+  const isExw = String(order.incoterm || '').toUpperCase() === 'EXW';
+  const rawRebateRate = Number(order.rebate_rate ?? 13);
+  const rebateRate = isExw ? 0 : rawRebateRate;
   const domesticCost = Number(order.domestic_cost_cny || 0);
   const purchaseCny = items.reduce((s, it) => s + Number(it.cost_cny || 0) * Number(it.quantity || 0), 0);
   const revenueCny = grandTotal * rate;
-  const rebateCny = (purchaseCny / 1.13) * (rebateRate / 100);
+  const rebateCny = isExw ? 0 : (purchaseCny / 1.13) * (rebateRate / 100);
   const netCostCny = purchaseCny + domesticCost - rebateCny;
   const profitCny = revenueCny - netCostCny;
   const marginPct = revenueCny > 0 ? (profitCny / revenueCny) * 100 : 0;
@@ -231,7 +234,7 @@ export const OrderExtrasPanel: React.FC<Props> = ({
               {fxInfo && <div className="text-[10px] text-emerald-600 mt-0.5">{fxInfo}</div>}
             </div>
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">国内拖车/港杂/报关 (CNY)</label>
+              <label className="block text-[11px] text-slate-500 mb-0.5">国内拖车/木箱/港杂 (CNY)</label>
               <input
                 type="number"
                 value={order.domestic_cost_cny ?? 0}
@@ -240,15 +243,28 @@ export const OrderExtrasPanel: React.FC<Props> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">出口退税率 (%)</label>
+              <label className="block text-[11px] text-slate-500 mb-0.5">
+                出口退税率 (%){isExw ? ' · EXW不退税' : ''}
+              </label>
               <input
                 type="number"
                 step="0.5"
-                value={order.rebate_rate ?? 13}
+                disabled={isExw}
+                value={isExw ? 0 : (order.rebate_rate ?? 13)}
                 onChange={(e) => onChangeOrder({ rebate_rate: Number(e.target.value) })}
-                className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                className={`w-full border rounded-lg px-2.5 py-1.5 ${isExw ? 'border-red-200 bg-red-50/60 text-red-600' : 'border-slate-200'}`}
               />
             </div>
+          </div>
+
+          {isExw && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-[11px] text-red-700 leading-relaxed">
+              <strong>EXW 退税红线提醒：</strong>当前贸易条款为 <b>EXW（工厂自提）</b>，按潍坊现行口径货代来厂自提<b>一律不能办理出口退税</b>，系统已自动按 <b>0% 退税</b> 核算净利，利润需全部加在机组报价中。
+            </div>
+          )}
+
+          <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 leading-relaxed">
+            <strong>成本核算备忘：</strong>2026 厂商底价为<b>开架全铜无刷 + 40℃铝水箱 EXW 裸机价</b>，不含出口木箱（100–150kVA 约 ¥500–¥1,000）及免费备件（国产首保三滤几百元可折入利润赠客，进口帕金斯滤芯 ¥1,000–2,000+ 须另报价）。
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-amber-50/50 border border-amber-200 rounded-lg p-3">

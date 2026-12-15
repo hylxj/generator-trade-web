@@ -63,6 +63,13 @@ const POWER_RANGES = [
   { id: '400_600', label: '400–600kW', match: (kw: number) => kw >= 360 },
 ];
 
+const POWER_TIERS = [
+  { id: 'all', label: '全部功率口径' },
+  { id: 'standard_80', label: '80%标配（备用首选）' },
+  { id: 'prime_100', label: '100%足功率（常用连续）' },
+  { id: 'portable', label: '小型风冷（3–15kW）' },
+];
+
 function parseKwNumber(raw?: string): number {
   const m = String(raw || '').match(/(\d+(?:\.\d+)?)/);
   return m ? Number(m[1]) : 0;
@@ -73,8 +80,13 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [search, setSearch] = useState('');
   const [activeSeries, setActiveSeries] = useState('all');
   const [powerRange, setPowerRange] = useState('all');
+  const [powerTier, setPowerTier] = useState('all');
   const [detailItem, setDetailItem] = useState<Product | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [liveFx, setLiveFx] = useState<{ rate: number; source: string; fallback?: boolean } | null>(null);
+  const [markupInput, setMarkupInput] = useState('18');
+  const [repricing, setRepricing] = useState(false);
+  const [repriceMsg, setRepriceMsg] = useState('');
   const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
   const [dimL, setDimL] = useState('');
   const [dimW, setDimW] = useState('');
@@ -121,7 +133,31 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
 
   useEffect(() => {
     load();
-  }, []);
+    if (isAdmin) {
+      api.getFxRate('USD', false).then((r) => setLiveFx(r)).catch(() => {});
+    }
+  }, [isAdmin]);
+
+  const handleRepriceAll = async () => {
+    const pct = Number(markupInput);
+    if (Number.isNaN(pct) || pct < 0 || pct > 200) {
+      alert('请输入 0–200 之间的加价比例');
+      return;
+    }
+    if (!confirm(`确认按当前最新实时汇率（USD/CNY）统一重算全部机型的参考卖价（底价 + ${pct}%）？\n（仅更新系统内参考卖价，报价单不会显示加价比例）`)) return;
+    setRepricing(true);
+    setRepriceMsg('');
+    try {
+      const res = await api.repriceProducts({ markup_pct: pct, use_live_fx: true });
+      setLiveFx({ rate: res.fx_rate, source: res.source });
+      setRepriceMsg(`已按实时汇率 ${res.fx_rate}（${res.source}）+ ${res.markup_pct}% 重算全部 ${res.updated} 款机型 USD 卖价`);
+      await load();
+    } catch (err: any) {
+      alert(err?.message || '重算失败');
+    } finally {
+      setRepricing(false);
+    }
+  };
 
   const handleToggleSite = async (p: Product) => {
     const next = p.publish_to_site === 0 ? 1 : 0;
@@ -245,6 +281,41 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         </div>
       )}
 
+      {isAdmin && (
+        <div className="bg-amber-50/70 rounded-xl border border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-amber-900">
+            <span className="font-semibold">内部定价基准（仅管理员可见，报价单不展示）：</span>
+            <span>
+              当前实时汇率：<strong>1 USD = {liveFx?.rate ? liveFx.rate.toFixed(4) : '获取中...'} CNY</strong>
+              {liveFx?.source ? `（${liveFx.source}）` : ''}
+            </span>
+            <span className="text-amber-700">默认规则：2026 EXW 底价 ÷ 实时汇率 × (1 + 加价%)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-amber-800">加价 %</label>
+            <input
+              type="number"
+              step="1"
+              min="0"
+              max="200"
+              value={markupInput}
+              onChange={(e) => setMarkupInput(e.target.value)}
+              className="w-16 px-2 py-1 rounded border border-amber-300 bg-white text-slate-900 text-xs font-semibold text-center"
+            />
+            <button
+              type="button"
+              disabled={repricing}
+              onClick={handleRepriceAll}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-600 text-white font-medium hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${repricing ? 'animate-spin' : ''}`} />
+              {repricing ? '重算中...' : '按实时汇率重算全部卖价'}
+            </button>
+          </div>
+          {repriceMsg && <div className="w-full text-emerald-700 font-medium">{repriceMsg}</div>}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[240px] max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -277,26 +348,45 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-slate-500 mr-1">功率段快筛：</span>
-        {POWER_RANGES.map((r) => (
-          <button
-            key={r.id}
-            onClick={() => setPowerRange(r.id)}
-            className={`px-2.5 py-1 rounded-full text-xs cursor-pointer transition ${
-              powerRange === r.id
-                ? 'bg-blue-600 text-white font-medium'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            {r.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-slate-500 mr-1">功率段：</span>
+          {POWER_RANGES.map((r) => (
+            <button
+              key={r.id}
+              onClick={() => setPowerRange(r.id)}
+              className={`px-2.5 py-1 rounded-full text-xs cursor-pointer transition ${
+                powerRange === r.id
+                  ? 'bg-blue-600 text-white font-medium'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-slate-500 mr-1">功率口径：</span>
+          {POWER_TIERS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setPowerTier(t.id)}
+              className={`px-2.5 py-1 rounded-full text-xs cursor-pointer transition ${
+                powerTier === t.id
+                  ? 'bg-emerald-600 text-white font-medium'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {list
           .filter((p) => activeSeries === 'all' || p.category === activeSeries)
+          .filter((p) => powerTier === 'all' || (p.power_tier || 'standard_80') === powerTier)
           .filter((p) => {
             const rule = POWER_RANGES.find((r) => r.id === powerRange);
             return !rule || rule.match(parseKwNumber(p.power_kw));
@@ -305,12 +395,26 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
           <div key={p.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{p.sku}</span>
                   <span className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700">{p.category}</span>
+                  {p.power_tier === 'prime_100' ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">100%足功率</span>
+                  ) : p.power_tier === 'portable' ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-medium">风冷小型</span>
+                  ) : (
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">80%标配</span>
+                  )}
                 </div>
-                <div className="text-right">
-                  <div className="text-lg font-bold text-slate-900">${Number(p.unit_price).toLocaleString()}</div>
+                <div className="text-right shrink-0">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <span className="text-lg font-bold text-slate-900">${Number(p.unit_price).toLocaleString()}</span>
+                    {isAdmin && p.cost_cny ? (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold" title="仅系统内部显示，报价单不体现">
+                        含+{Number(p.markup_pct ?? 18)}%
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="text-[11px] text-slate-400">
                     / {p.unit}
                     {isAdmin && p.cost_cny ? ` · 底价 ¥${Number(p.cost_cny).toLocaleString()}` : ''}
@@ -464,18 +568,26 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div className="space-y-2.5 text-sm">
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-100">
-                    <div className="text-xs text-blue-700">参考 FOB 卖价（对外报价基准）</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-blue-700">参考对外卖价（报价单仅显示单价）</span>
+                      {isAdmin && detailItem.cost_cny ? (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                          已含 +{Number(detailItem.markup_pct ?? 18)}% 加价
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="text-2xl font-bold text-slate-900 mt-0.5">
                       ${Number(detailItem.unit_price).toLocaleString()} <span className="text-xs font-normal text-slate-500">/ {detailItem.unit}</span>
                     </div>
                   </div>
                   {isAdmin && detailItem.cost_cny ? (
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
-                      <div className="font-semibold text-amber-800">内部工厂底价核算（仅管理员可见）</div>
-                      <div>2026 出厂含税底价：<strong>¥{Number(detailItem.cost_cny).toLocaleString()}</strong></div>
+                      <div className="font-semibold text-amber-800">内部工厂底价核算（仅管理员可见，不打印）</div>
+                      <div>2026 EXW 含税底价：<strong>¥{Number(detailItem.cost_cny).toLocaleString()}</strong></div>
                       <div>
-                        按 7.25 汇率折算成本：≈ ${Math.round(Number(detailItem.cost_cny) / 7.25).toLocaleString()} · 退税率 {detailItem.rebate_rate ?? 13}%
+                        定价依据：¥{Number(detailItem.cost_cny).toLocaleString()} ÷ 汇率 <strong>{Number(detailItem.fx_rate_used || liveFx?.rate || 6.7017).toFixed(4)}</strong> × (1 + <strong>{Number(detailItem.markup_pct ?? 18)}%</strong>)
                       </div>
+                      <div className="text-[11px] text-amber-700">注：FOB/DDP 出口可享 {detailItem.rebate_rate ?? 13}% 退税；EXW 自提不退税。</div>
                     </div>
                   ) : null}
                   <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-3">

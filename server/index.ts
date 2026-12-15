@@ -74,7 +74,7 @@ app.get('/api/health', (_req, res) => {
 // Live FX rate cache (15 minutes per currency)
 const fxCache = new Map<string, { rate: number; updated_at: string; source: string; fetchedAt: number }>();
 const FX_TTL_MS = 15 * 60 * 1000;
-const FALLBACK_RATES: Record<string, number> = { USD: 7.25, EUR: 7.85, GBP: 9.15, CNY: 1 };
+const FALLBACK_RATES: Record<string, number> = { USD: 6.70, EUR: 7.45, GBP: 8.70, CNY: 1 };
 
 async function fetchLiveCnyRate(currency: string, force = false) {
   const code = (currency || 'USD').toUpperCase();
@@ -527,9 +527,42 @@ app.get('/api/products', (req, res) => {
   ) as any[];
 
   if (!isAdmin(req)) {
-    return res.json(rows.map(({ cost_cny: _c, ...rest }) => rest));
+    return res.json(rows.map(({ cost_cny: _c, markup_pct: _m, fx_rate_used: _f, ...rest }) => rest));
   }
   res.json(rows);
+});
+
+// Batch reprice all products using live USD/CNY exchange rate + markup % (Admin only)
+app.post('/api/products/reprice', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  const markupPct = Math.max(0, Math.min(200, Number(b.markup_pct ?? 18)));
+  const useLive = b.use_live_fx !== false;
+  let rate = Number(b.fx_rate || 0);
+  let source = 'manual';
+  if (useLive || rate <= 0) {
+    const fx = await fetchLiveCnyRate('USD', true);
+    rate = fx.rate;
+    source = fx.fallback ? 'fallback' : fx.source;
+  }
+  if (!(rate > 0)) return res.status(400).json({ error: '无效汇率' });
+
+  const mult = 1 + markupPct / 100;
+  const rows = db.prepare('SELECT id, cost_cny FROM products WHERE cost_cny > 0').all() as { id: number; cost_cny: number }[];
+  try {
+    db.exec('BEGIN');
+    const stmt = db.prepare("UPDATE products SET unit_price = ?, markup_pct = ?, fx_rate_used = ?, updated_at = datetime('now', 'localtime') WHERE id = ?");
+    for (const r of rows) {
+      const rawUsd = (r.cost_cny / rate) * mult;
+      const step = r.cost_cny >= 10000 ? 10 : 5;
+      const rounded = Math.round(rawUsd / step) * step;
+      stmt.run(rounded, markupPct, rate, r.id);
+    }
+    db.exec('COMMIT');
+    res.json({ ok: true, updated: rows.length, fx_rate: rate, markup_pct: markupPct, source });
+  } catch (err: any) {
+    db.exec('ROLLBACK');
+    res.status(500).json({ error: err?.message || '批量重算失败' });
+  }
 });
 
 app.post('/api/products', requireAdmin, (req, res) => {
@@ -539,8 +572,8 @@ app.post('/api/products', requireAdmin, (req, res) => {
       INSERT INTO products (
         sku, name_en, name_cn, category, power_kva, power_kw, engine_brand, alternator_brand,
         voltage_freq, unit, unit_price, cost_cny, rebate_rate, hs_code, customs_elements, packing_type,
-        dimension_mm, cbm, net_weight, gross_weight, image_url, specs
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        dimension_mm, cbm, net_weight, gross_weight, image_url, specs, power_tier, markup_pct, fx_rate_used
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       b.sku || `PM-${Date.now().toString().slice(-4)}`,
       b.name_en || '', b.name_cn || '', b.category || 'Silent Generator',
@@ -548,9 +581,12 @@ app.post('/api/products', requireAdmin, (req, res) => {
       b.voltage_freq || '400/230V, 50Hz', b.unit || 'SET', Number(b.unit_price || 0),
       isAdmin(req) ? Number(b.cost_cny || 0) : 0,
       Number(b.rebate_rate ?? 13),
-      b.hs_code || '8502110000', b.customs_elements || '', b.packing_type || 'Plywood Case',
+      b.hs_code || '8502110000', b.customs_elements || '', b.packing_type || 'Open Type (Plywood Case Optional)',
       b.dimension_mm || '', Number(b.cbm || 0), Number(b.net_weight || 0), Number(b.gross_weight || 0),
-      b.image_url || '', b.specs || ''
+      b.image_url || '', b.specs || '',
+      b.power_tier || 'standard_80',
+      isAdmin(req) ? Number(b.markup_pct ?? 18) : 18,
+      isAdmin(req) ? Number(b.fx_rate_used ?? 6.7017) : 6.7017
     );
     res.status(201).json(db.prepare('SELECT * FROM products WHERE id = ?').get(info.lastInsertRowid));
   } catch (err: any) {
@@ -561,7 +597,7 @@ app.post('/api/products', requireAdmin, (req, res) => {
 app.put('/api/products/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const b = req.body;
-  const existing = db.prepare('SELECT cost_cny FROM products WHERE id = ?').get(id) as any;
+    const existing = db.prepare('SELECT cost_cny, power_tier, markup_pct, fx_rate_used FROM products WHERE id = ?').get(id) as any;
   try {
     db.prepare(`
       UPDATE products SET
@@ -570,6 +606,7 @@ app.put('/api/products/:id', requireAdmin, (req, res) => {
         cost_cny = ?, rebate_rate = ?,
         hs_code = ?, customs_elements = ?, packing_type = ?, dimension_mm = ?, cbm = ?,
         net_weight = ?, gross_weight = ?, image_url = ?, specs = ?,
+        power_tier = ?, markup_pct = ?, fx_rate_used = ?,
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `).run(
@@ -578,9 +615,13 @@ app.put('/api/products/:id', requireAdmin, (req, res) => {
       b.voltage_freq || '400/230V, 50Hz', b.unit || 'SET', Number(b.unit_price || 0),
       isAdmin(req) ? Number(b.cost_cny || 0) : Number(existing?.cost_cny || 0),
       Number(b.rebate_rate ?? 13),
-      b.hs_code || '', b.customs_elements || '', b.packing_type || 'Plywood Case',
+      b.hs_code || '', b.customs_elements || '', b.packing_type || 'Open Type (Plywood Case Optional)',
       b.dimension_mm || '', Number(b.cbm || 0), Number(b.net_weight || 0), Number(b.gross_weight || 0),
-      b.image_url || '', b.specs || '', id
+      b.image_url || '', b.specs || '',
+      b.power_tier || existing?.power_tier || 'standard_80',
+      isAdmin(req) ? Number(b.markup_pct ?? existing?.markup_pct ?? 18) : Number(existing?.markup_pct ?? 18),
+      isAdmin(req) ? Number(b.fx_rate_used ?? existing?.fx_rate_used ?? 6.7017) : Number(existing?.fx_rate_used ?? 6.7017),
+      id
     );
     res.json(db.prepare('SELECT * FROM products WHERE id = ?').get(id));
   } catch (err: any) {
@@ -707,8 +748,9 @@ app.get('/api/orders', requireSalesOrAdmin, (req, res) => {
     const s = itemSummaryStmt.get(r.id) as any;
     const base = { ...r, item_count: s.item_count, total_qty: s.total_qty, total_cbm: s.total_cbm, total_gw: s.total_gw };
     if (admin) {
-      const rate = Number(r.exchange_rate || 7.25);
-      const rebateRate = Number(r.rebate_rate ?? 13);
+      const rate = Number(r.exchange_rate || 6.70);
+      const isExw = String(r.incoterm || '').toUpperCase() === 'EXW';
+      const rebateRate = isExw ? 0 : Number(r.rebate_rate ?? 13);
       const revCny = Number(r.total_amount || 0) * rate;
       const purchaseCny = Number(s.total_cost_cny || 0);
       const rebateCny = (purchaseCny / 1.13) * (rebateRate / 100);
@@ -755,8 +797,8 @@ app.post('/api/orders', requireSalesOrAdmin, (req, res) => {
       b.status || 'quoted', b.incoterm || 'FOB', b.currency || 'USD',
       b.port_of_loading || 'Shanghai, China', b.port_of_discharge || '',
       b.transport_mode || 'By Sea',
-      b.payment_terms || '30% T/T deposit in advance, 70% balance before shipment',
-      b.delivery_time || '25 days after receiving deposit',
+      b.payment_terms || '50% T/T deposit in advance, 50% balance before shipment',
+      b.delivery_time || '7-15 days after receiving 50% deposit',
       Number(b.validity_days || 30), b.shipping_marks || 'N/M',
       b.bl_no || '', b.vessel_voyage || '', b.etd || '', b.eta || '',
       Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
