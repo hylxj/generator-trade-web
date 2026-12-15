@@ -390,10 +390,10 @@ app.get('/api/products', (req, res) => {
     q
       ? db.prepare(`
           SELECT * FROM products
-          WHERE sku LIKE ? OR name_en LIKE ? OR name_cn LIKE ? OR engine_brand LIKE ? OR power_kva LIKE ?
-          ORDER BY id DESC
-        `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
-      : db.prepare('SELECT * FROM products ORDER BY id DESC').all()
+          WHERE sku LIKE ? OR name_en LIKE ? OR name_cn LIKE ? OR engine_brand LIKE ? OR power_kva LIKE ? OR power_kw LIKE ? OR category LIKE ?
+          ORDER BY id ASC
+        `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
+      : db.prepare('SELECT * FROM products ORDER BY id ASC').all()
   ) as any[];
 
   if (!isAdmin(req)) {

@@ -42,9 +42,20 @@ function parseDimensions(raw?: string): { l: string; w: string; h: string } {
   };
 }
 
+const SERIES_TABS = [
+  { value: 'all', label: '全部系列' },
+  { value: 'Cummins Series', label: '康明斯系列' },
+  { value: 'Yuchai Series', label: '玉柴系列' },
+  { value: 'Perkins Series', label: '帕金斯系列' },
+  { value: 'Shangchai Series', label: '上柴系列' },
+  { value: 'Jichai Series', label: '济柴系列' },
+  { value: 'Water Pump Series', label: '柴油水泵机组' },
+];
+
 export const Products: React.FC<Props> = ({ isAdmin }) => {
   const [list, setList] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
+  const [activeSeries, setActiveSeries] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
   const [dimL, setDimL] = useState('');
@@ -126,21 +137,42 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
         </button>
       </div>
 
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-        <input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            load(e.target.value);
-          }}
-          placeholder="搜索型号、功率(如50kVA)、发动机品牌(Cummins/Perkins)..."
-          className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              load(e.target.value);
+            }}
+            placeholder="搜索型号、功率(如50kW/100kVA)、发动机品牌..."
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {SERIES_TABS.map((tab) => {
+            const count = tab.value === 'all' ? list.length : list.filter((p) => p.category === tab.value).length;
+            const active = activeSeries === tab.value;
+            return (
+              <button
+                key={tab.value}
+                onClick={() => setActiveSeries(tab.value)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
+                  active ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {tab.label} ({count})
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {list.map((p) => (
+        {list
+          .filter((p) => activeSeries === 'all' || p.category === activeSeries)
+          .map((p) => (
           <div key={p.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2">
@@ -242,9 +274,15 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
                     onChange={(e) => setEditing({ ...editing, category: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
                   >
+                    <option value="Cummins Series">康明斯系列 (Cummins)</option>
+                    <option value="Yuchai Series">玉柴系列 (Yuchai)</option>
+                    <option value="Perkins Series">帕金斯系列 (Perkins)</option>
+                    <option value="Shangchai Series">上柴系列 (Shangchai)</option>
+                    <option value="Jichai Series">济柴系列 (Jichai)</option>
+                    <option value="Water Pump Series">柴油水泵机组 (Water Pump)</option>
                     <option value="Silent Generator">静音型柴油发电机</option>
                     <option value="Open Type">开架式柴油发电机</option>
-                    <option value="Mobile Trailer">移动拖车式发电机</option>
+                    <option value="Mobile Trailer">拖车式移动电站</option>
                     <option value="Container Type">集装箱式发电机</option>
                     <option value="Accessory">选配件 (ATS/油箱/滤芯)</option>
                   </select>
