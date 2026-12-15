@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { compressImageFile } from '../utils/image';
 import type { Product } from '../types';
@@ -61,6 +61,14 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
   const [dimL, setDimL] = useState('');
   const [dimW, setDimW] = useState('');
   const [dimH, setDimH] = useState('');
+  const [siteStatus, setSiteStatus] = useState<{
+    site_url: string;
+    published_count: number;
+    website_customers: number;
+    last_publish: { summary: string; created_at: string; status: string } | null;
+  } | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishMsg, setPublishMsg] = useState<{ type: 'ok' | 'err'; text: string; url?: string } | null>(null);
 
   const openModal = (item: Partial<Product>) => {
     const parsed = parseDimensions(item.dimension_mm);
@@ -90,11 +98,34 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
 
   const load = async (q = search) => {
     setList(await api.getProducts(q));
+    api.getSiteStatus().then(setSiteStatus).catch(() => {});
   };
 
   useEffect(() => {
     load();
   }, []);
+
+  const handleToggleSite = async (p: Product) => {
+    const next = p.publish_to_site === 0 ? 1 : 0;
+    await api.toggleProductPublish(p.id, next);
+    setList((prev) => prev.map((x) => (x.id === p.id ? { ...x, publish_to_site: next } : x)));
+    api.getSiteStatus().then(setSiteStatus).catch(() => {});
+  };
+
+  const handlePublishSite = async () => {
+    if (!confirm('确认将已开启「独立站展示」的公开机型同步到海外官网 dinggangpower.com？（绝不包含底价与成本数据）')) return;
+    setPublishing(true);
+    setPublishMsg(null);
+    try {
+      const res = await api.publishToSite();
+      setPublishMsg({ type: 'ok', text: res.summary, url: res.site_url });
+      api.getSiteStatus().then(setSiteStatus).catch(() => {});
+    } catch (err: any) {
+      setPublishMsg({ type: 'err', text: err?.message || '发布失败' });
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,14 +159,73 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
           <h1 className="text-2xl font-bold text-slate-900">发电机机型与选配件库</h1>
           <p className="text-sm text-slate-500 mt-1">统一维护功率、发动机/电球配置、HS 编码、报关要素及单台尺寸重量（报价/装箱单自动带出）</p>
         </div>
-        <button
-          onClick={() => openModal(EMPTY_PRODUCT)}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          新增机型 / 选配件
-        </button>
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handlePublishSite}
+              disabled={publishing}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+            >
+              {publishing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
+              {publishing ? '正在同步到官网...' : `一键发布到独立站 (${siteStatus?.published_count ?? list.filter((x) => x.publish_to_site !== 0).length})`}
+            </button>
+            <button
+              onClick={() => openModal(EMPTY_PRODUCT)}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              新增机型 / 选配件
+            </button>
+          </div>
+        )}
       </div>
+
+      {(siteStatus || publishMsg) && (
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-slate-600">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+              <Globe className="w-4 h-4" /> 独立站双向联动
+            </span>
+            {siteStatus?.last_publish ? (
+              <span>
+                最近发布：{siteStatus.last_publish.summary}（{siteStatus.last_publish.created_at}）
+              </span>
+            ) : (
+              <span>点击右上角「一键发布到独立站」即可把公开机型同步到海外官网（自动排除底价）</span>
+            )}
+            {siteStatus && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium">
+                官网回流客户：{siteStatus.website_customers}
+              </span>
+            )}
+          </div>
+          <a
+            href={(siteStatus?.site_url || 'https://www.dinggangpower.com') + '/diesel.html'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium"
+          >
+            查看官网机型页 <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      )}
+
+      {publishMsg && (
+        <div
+          className={`rounded-lg px-4 py-2.5 text-xs font-medium flex items-center justify-between ${
+            publishMsg.type === 'ok'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-700 border border-red-200'
+          }`}
+        >
+          <span>{publishMsg.text}</span>
+          {publishMsg.url && (
+            <a href={publishMsg.url} target="_blank" rel="noopener noreferrer" className="underline ml-3">
+              打开官网验证 →
+            </a>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[240px] max-w-md">
@@ -228,19 +318,42 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
               {p.specs && <p className="mt-2 text-xs text-slate-400 line-clamp-2">{p.specs}</p>}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end gap-2">
-              <button
-                onClick={() => openModal(p)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" /> 编辑
-              </button>
-              <button
-                onClick={() => handleDelete(p.id)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-red-100 text-red-600 hover:bg-red-50 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> 删除
-              </button>
+            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => handleToggleSite(p)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-full border cursor-pointer transition ${
+                    p.publish_to_site !== 0
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 font-medium'
+                      : 'bg-slate-50 border-slate-200 text-slate-400'
+                  }`}
+                  title="切换该机型是否发布到海外独立站 dinggangpower.com"
+                >
+                  <Globe className="w-3 h-3" />
+                  {p.publish_to_site !== 0 ? '独立站已上架' : '独立站隐藏'}
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  {p.publish_to_site !== 0 ? '官网公开机型' : '仅内部报价'}
+                </span>
+              )}
+              {isAdmin && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => openModal(p)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> 编辑
+                  </button>
+                  <button
+                    onClick={() => handleDelete(p.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-red-100 text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> 删除
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ))}

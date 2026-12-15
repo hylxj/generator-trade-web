@@ -98,6 +98,29 @@ export const api = {
     request<Product>(`/api/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteProduct: (id: number) =>
     request<{ ok: boolean }>(`/api/products/${id}`, { method: 'DELETE' }),
+  toggleProductPublish: (id: number, publish_to_site: number) =>
+    request<{ id: number; publish_to_site: number }>(`/api/products/${id}/publish`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publish_to_site }),
+    }),
+  getSiteStatus: () =>
+    request<{
+      site_url: string;
+      total_products: number;
+      published_count: number;
+      website_customers: number;
+      last_publish: { id: number; status: string; summary: string; created_at: string } | null;
+      recent_logs: Array<{ id: number; direction: string; status: string; summary: string; created_at: string }>;
+    }>('/api/site/status'),
+  publishToSite: () =>
+    request<{
+      ok: boolean;
+      published_count: number;
+      images_count: number;
+      published_at: string;
+      summary: string;
+      site_url: string;
+    }>('/api/site/publish', { method: 'POST' }),
 
   getOrders: (q = '', status = 'all') => {
     const params = new URLSearchParams();
@@ -120,7 +143,7 @@ export const api = {
   getUsers: () => request<AuthUser[]>('/api/users'),
   createUser: (data: { username: string; password: string; display_name: string; role: 'admin' | 'sales' | 'operator' }) =>
     request<AuthUser>('/api/users', { method: 'POST', body: JSON.stringify(data) }),
-  updateUser: (id: number, data: { display_name?: string; role?: 'admin' | 'sales'; active?: number; new_password?: string }) =>
+  updateUser: (id: number, data: { display_name?: string; role?: 'admin' | 'sales' | 'operator'; active?: number; new_password?: string }) =>
     request<AuthUser>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
 
   // Order payments

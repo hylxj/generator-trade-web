@@ -27,7 +27,7 @@ export interface AuthUser {
   uid?: number;
   username: string;
   display_name: string;
-  role?: 'admin' | 'sales';
+  role?: 'admin' | 'sales' | 'operator';
   active?: number;
   created_at?: string;
 }
@@ -85,6 +85,7 @@ export interface Product {
   gross_weight: number;
   image_url: string;
   specs: string;
+  publish_to_site?: number;
 }
 
 export interface OrderItem {

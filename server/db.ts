@@ -213,6 +213,16 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_kb_documents_category ON kb_documents(category);
   CREATE INDEX IF NOT EXISTS idx_kb_documents_visibility ON kb_documents(visibility);
+
+  CREATE TABLE IF NOT EXISTS site_sync_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    direction TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ok',
+    summary TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
 `);
 
 try {
@@ -265,6 +275,7 @@ export function seedInitialData() {
 
   ensureColumn('products', 'cost_cny', 'REAL NOT NULL DEFAULT 0');
   ensureColumn('products', 'rebate_rate', 'REAL NOT NULL DEFAULT 13');
+  ensureColumn('products', 'publish_to_site', 'INTEGER NOT NULL DEFAULT 1');
 
   ensureColumn('customers', 'owner_id', 'INTEGER NOT NULL DEFAULT 1');
 

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { db, dbPath, uploadsDir } from './db.js';
 import { hashPassword, normalizeRole, parseCookie, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
 import { getKbVisibleCount, registerKbRoutes } from './kb.js';
+import { registerSiteSyncRoutes } from './site_sync.js';
 
 declare global {
   namespace Express {
@@ -179,6 +180,9 @@ app.get('/api/internal/products', (req, res) => {
 
 // Knowledge Base APIs (/api/internal/kb/search, /api/kb/*, /kb/api/*)
 registerKbRoutes(app, { extractAuthPayload, isLocalRequest });
+
+// Independent Website bidirectional sync (/api/webhook/site-inquiry, /api/site/*, /api/products/:id/publish)
+registerSiteSyncRoutes(app, { extractAuthPayload });
 
 // Nginx auth_request SSO verifier (returns 200 + user headers or 401)
 app.get('/api/auth/verify', (req, res) => {
