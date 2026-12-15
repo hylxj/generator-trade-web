@@ -31,11 +31,51 @@ interface Props {
   isAdmin: boolean;
 }
 
+function parseDimensions(raw?: string): { l: string; w: string; h: string } {
+  const parts = String(raw || '')
+    .split(/[xX*×]/)
+    .map((s) => s.trim());
+  return {
+    l: parts[0] || '',
+    w: parts[1] || '',
+    h: parts[2] || '',
+  };
+}
+
 export const Products: React.FC<Props> = ({ isAdmin }) => {
   const [list, setList] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
+  const [dimL, setDimL] = useState('');
+  const [dimW, setDimW] = useState('');
+  const [dimH, setDimH] = useState('');
+
+  const openModal = (item: Partial<Product>) => {
+    const parsed = parseDimensions(item.dimension_mm);
+    setEditing(item);
+    setDimL(parsed.l);
+    setDimW(parsed.w);
+    setDimH(parsed.h);
+    setModalOpen(true);
+  };
+
+  const handleDimensionChange = (nextL: string, nextW: string, nextH: string) => {
+    setDimL(nextL);
+    setDimW(nextW);
+    setDimH(nextH);
+    const lNum = Number(nextL);
+    const wNum = Number(nextW);
+    const hNum = Number(nextH);
+    const dimStr = [nextL, nextW, nextH].some((v) => v.trim() !== '')
+      ? `${nextL || 0}x${nextW || 0}x${nextH || 0}`
+      : '';
+    setEditing((prev) => ({
+      ...prev,
+      dimension_mm: dimStr,
+      cbm: lNum > 0 && wNum > 0 && hNum > 0 ? Number(((lNum * wNum * hNum) / 1e9).toFixed(3)) : prev.cbm,
+    }));
+  };
 
   const load = async (q = search) => {
     setList(await api.getProducts(q));
@@ -78,10 +118,7 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
           <p className="text-sm text-slate-500 mt-1">统一维护功率、发动机/电球配置、HS 编码、报关要素及单台尺寸重量（报价/装箱单自动带出）</p>
         </div>
         <button
-          onClick={() => {
-            setEditing(EMPTY_PRODUCT);
-            setModalOpen(true);
-          }}
+          onClick={() => openModal(EMPTY_PRODUCT)}
           className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -161,10 +198,7 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
 
             <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end gap-2">
               <button
-                onClick={() => {
-                  setEditing(p);
-                  setModalOpen(true);
-                }}
+                onClick={() => openModal(p)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" /> 编辑
@@ -325,6 +359,40 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">长 L (mm)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="如 2350"
+                    value={dimL}
+                    onChange={(e) => handleDimensionChange(e.target.value, dimW, dimH)}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">宽 W (mm)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="如 1050"
+                    value={dimW}
+                    onChange={(e) => handleDimensionChange(dimL, e.target.value, dimH)}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">高 H (mm)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="如 1350"
+                    value={dimH}
+                    onChange={(e) => handleDimensionChange(dimL, dimW, e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">包装方式</label>
                   <input
                     value={editing.packing_type || ''}
@@ -333,19 +401,19 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">尺寸 (mm)</label>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">总尺寸 (mm，自动生成)</label>
                   <input
+                    disabled
                     value={editing.dimension_mm || ''}
-                    onChange={(e) => setEditing({ ...editing, dimension_mm: e.target.value })}
-                    placeholder="2350x1050x1350"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    placeholder="由长×宽×高自动生成"
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-100 text-slate-500 cursor-not-allowed font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">单台体积 (CBM)</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">单台体积 (CBM，联动计算/可改)</label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="0.001"
                     value={editing.cbm ?? 0}
                     onChange={(e) => setEditing({ ...editing, cbm: Number(e.target.value) })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
