@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { db } from './db.js';
+import { db, uploadsDir } from './db.js';
 import type { TokenPayload } from './auth.js';
 
 const SITE_PUBLIC_URL = process.env.SITE_PUBLIC_URL || 'https://www.dinggangpower.com';
@@ -214,6 +214,14 @@ export function registerSiteSyncRoutes(
           fs.writeFileSync(path.join(imgDir, fname), Buffer.from(m[2], 'base64'));
           uploadedImages.push(fname);
           publicImg = `assets/erp/${fname}`;
+        } else if (rawImg.startsWith('./uploads/products/') || rawImg.startsWith('/uploads/products/')) {
+          const baseName = path.basename(rawImg);
+          const diskFile = path.join(uploadsDir, 'products', baseName);
+          if (fs.existsSync(diskFile)) {
+            fs.copyFileSync(diskFile, path.join(imgDir, baseName));
+            uploadedImages.push(baseName);
+            publicImg = `assets/erp/${baseName}`;
+          }
         } else if (rawImg.startsWith('http://') || rawImg.startsWith('https://')) {
           publicImg = rawImg;
         }

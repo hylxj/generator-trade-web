@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Settings as SettingsIcon, Zap, LogOut } from 'lucide-react';
 import { api, getAuthToken, setAuthToken, setOnUnauthorized } from './api';
-import type { AuthUser, DashboardData } from './types';
+import type { AuthUser, DashboardData, Product } from './types';
 import { Dashboard } from './components/Dashboard';
 import { Customers } from './components/Customers';
 import { Products } from './components/Products';
@@ -18,6 +18,7 @@ export function App() {
   const [tab, setTab] = useState<NavTab>('dashboard');
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
+  const [quoteProduct, setQuoteProduct] = useState<Product | null>(null);
 
   useEffect(() => {
     setOnUnauthorized(() => {
@@ -65,11 +66,19 @@ export function App() {
 
   const openNewOrder = () => {
     setEditingOrderId(null);
+    setQuoteProduct(null);
+    setTab('studio');
+  };
+
+  const openQuickQuote = (product: Product) => {
+    setEditingOrderId(null);
+    setQuoteProduct(product);
     setTab('studio');
   };
 
   const openOrderDocs = (id: number) => {
     setEditingOrderId(id);
+    setQuoteProduct(null);
     setTab('studio');
   };
 
@@ -114,6 +123,12 @@ export function App() {
         </nav>
 
         <div className="p-3 border-t border-slate-800 space-y-2">
+          <a
+            href="/"
+            className="flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-medium transition"
+          >
+            ← 返回统一工作台门户
+          </a>
           <div className="flex items-center justify-between px-2 py-1 text-xs">
             <span className="text-slate-300 font-medium truncate">
               {user.display_name || user.username} ({user.username})
@@ -169,14 +184,21 @@ export function App() {
             />
           )}
           {tab === 'customers' && <Customers />}
-          {tab === 'products' && <Products isAdmin={isAdmin} />}
+          {tab === 'products' && <Products isAdmin={isAdmin} onQuickQuote={openQuickQuote} />}
           {tab === 'orders' && <Orders isAdmin={isAdmin} onNewOrder={openNewOrder} onOpenDocs={openOrderDocs} />}
           {tab === 'studio' && (
             <DocumentStudio
               orderId={editingOrderId}
+              initialProduct={quoteProduct}
               isAdmin={isAdmin}
-              onBack={() => setTab('orders')}
-              onSaved={(saved) => setEditingOrderId(saved.id)}
+              onBack={() => {
+                setQuoteProduct(null);
+                setTab('orders');
+              }}
+              onSaved={(saved) => {
+                setQuoteProduct(null);
+                setEditingOrderId(saved.id);
+              }}
             />
           )}
           {tab === 'settings' && <Settings isAdmin={isAdmin} />}

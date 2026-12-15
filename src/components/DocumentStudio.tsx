@@ -44,6 +44,7 @@ const DOC_TABS: { id: DocTab; label: string; prefix: string }[] = [
 
 interface Props {
   orderId: number | null;
+  initialProduct?: Product | null;
   isAdmin: boolean;
   onBack: () => void;
   onSaved: (order: Order) => void;
@@ -90,7 +91,7 @@ function makeEmptyOrder(): Order {
   };
 }
 
-export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSaved }) => {
+export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdmin, onBack, onSaved }) => {
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -127,10 +128,33 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, isAdmin, onBack, onSa
       api.getOrder(orderId).then((data) => {
         setOrder({ ...data, items: data.items || [] });
       });
+    } else if (initialProduct) {
+      const p = initialProduct;
+      const preItem: OrderItem = {
+        product_id: p.id,
+        sku: p.sku,
+        name_en: p.name_en,
+        name_cn: p.name_cn,
+        specs: p.specs,
+        hs_code: p.hs_code,
+        customs_elements: p.customs_elements,
+        image_url: p.image_url,
+        quantity: 1,
+        unit: p.unit || 'SET',
+        unit_price: p.unit_price,
+        amount: p.unit_price,
+        packing_type: p.packing_type || 'Plywood Case',
+        packages: 1,
+        cbm_unit: p.cbm,
+        nw_unit: p.net_weight,
+        gw_unit: p.gross_weight,
+        cost_cny: p.cost_cny || 0,
+      };
+      setOrder({ ...makeEmptyOrder(), items: [preItem], total_amount: p.unit_price });
     } else {
       setOrder(makeEmptyOrder());
     }
-  }, [orderId]);
+  }, [orderId, initialProduct]);
 
   const items = order.items || [];
   const hasAnyPhoto = useMemo(() => items.some((it) => Boolean(it.image_url?.trim())), [items]);

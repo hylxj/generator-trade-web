@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw, FileText, Eye } from 'lucide-react';
 import { api } from '../api';
 import { compressImageFile } from '../utils/image';
 import type { Product } from '../types';
@@ -29,6 +29,7 @@ const EMPTY_PRODUCT: Partial<Product> = {
 
 interface Props {
   isAdmin: boolean;
+  onQuickQuote?: (product: Product) => void;
 }
 
 function parseDimensions(raw?: string): { l: string; w: string; h: string } {
@@ -44,18 +45,35 @@ function parseDimensions(raw?: string): { l: string; w: string; h: string } {
 
 const SERIES_TABS = [
   { value: 'all', label: '全部系列' },
-  { value: 'Cummins Series', label: '康明斯系列' },
-  { value: 'Yuchai Series', label: '玉柴系列' },
-  { value: 'Perkins Series', label: '帕金斯系列' },
-  { value: 'Shangchai Series', label: '上柴系列' },
-  { value: 'Jichai Series', label: '济柴系列' },
-  { value: 'Water Pump Series', label: '柴油水泵机组' },
+  { value: 'Cummins Series', label: '康明斯 Cummins' },
+  { value: 'Perkins Series', label: '帕金斯 Perkins' },
+  { value: 'Leiteng Series', label: '潍坊雷腾动力' },
+  { value: 'Yuchai Series', label: '玉柴 Yuchai' },
+  { value: 'Shangchai Series', label: '上柴 Shangchai' },
+  { value: 'Weichai Series', label: '潍柴 Weichai' },
+  { value: 'Portable Series', label: '风冷一体机 3-15kW' },
 ];
 
-export const Products: React.FC<Props> = ({ isAdmin }) => {
+const POWER_RANGES = [
+  { id: 'all', label: '全部功率', match: () => true },
+  { id: 'small', label: '≤15kW 小型', match: (kw: number) => kw > 0 && kw <= 15 },
+  { id: '20_50', label: '20–50kW', match: (kw: number) => kw >= 20 && kw <= 55 },
+  { id: '60_150', label: '60–150kW', match: (kw: number) => kw >= 60 && kw <= 165 },
+  { id: '200_300', label: '200–300kW', match: (kw: number) => kw >= 170 && kw <= 350 },
+  { id: '400_600', label: '400–600kW', match: (kw: number) => kw >= 360 },
+];
+
+function parseKwNumber(raw?: string): number {
+  const m = String(raw || '').match(/(\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : 0;
+}
+
+export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [list, setList] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
   const [activeSeries, setActiveSeries] = useState('all');
+  const [powerRange, setPowerRange] = useState('all');
+  const [detailItem, setDetailItem] = useState<Product | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
   const [dimL, setDimL] = useState('');
@@ -259,9 +277,30 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-slate-500 mr-1">功率段快筛：</span>
+        {POWER_RANGES.map((r) => (
+          <button
+            key={r.id}
+            onClick={() => setPowerRange(r.id)}
+            className={`px-2.5 py-1 rounded-full text-xs cursor-pointer transition ${
+              powerRange === r.id
+                ? 'bg-blue-600 text-white font-medium'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {list
           .filter((p) => activeSeries === 'all' || p.category === activeSeries)
+          .filter((p) => {
+            const rule = POWER_RANGES.find((r) => r.id === powerRange);
+            return !rule || rule.match(parseKwNumber(p.power_kw));
+          })
           .map((p) => (
           <div key={p.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
             <div>
@@ -284,15 +323,26 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
                   <img
                     src={p.image_url}
                     alt={p.name_en}
-                    className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-50"
+                    loading="lazy"
+                    onClick={() => setDetailItem(p)}
+                    title="点击查看大图与完整技术参数"
+                    className="w-24 h-20 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-50 cursor-pointer hover:opacity-90 transition"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 shrink-0">
+                  <div
+                    onClick={() => setDetailItem(p)}
+                    className="w-24 h-20 rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 shrink-0 cursor-pointer"
+                  >
                     <ImageIcon className="w-6 h-6" />
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h3 className="font-semibold text-slate-900 leading-snug">{p.name_en}</h3>
+                  <h3
+                    onClick={() => setDetailItem(p)}
+                    className="font-semibold text-slate-900 leading-snug cursor-pointer hover:text-blue-600"
+                  >
+                    {p.name_en}
+                  </h3>
                   {p.name_cn && <p className="text-xs text-slate-500 mt-0.5">{p.name_cn}</p>}
                 </div>
               </div>
@@ -338,26 +388,159 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
                   {p.publish_to_site !== 0 ? '官网公开机型' : '仅内部报价'}
                 </span>
               )}
-              {isAdmin && (
-                <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDetailItem(p)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" /> 详情
+                </button>
+                {onQuickQuote && (
                   <button
-                    onClick={() => openModal(p)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    type="button"
+                    onClick={() => onQuickQuote(p)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 cursor-pointer"
+                    title="直接带入该机型图片、价格与技术参数生成报价单/PI/合同"
                   >
-                    <Pencil className="w-3.5 h-3.5" /> 编辑
+                    <FileText className="w-3.5 h-3.5" /> 快速报价
                   </button>
-                  <button
-                    onClick={() => handleDelete(p.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-md border border-red-100 text-red-600 hover:bg-red-50 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> 删除
-                  </button>
-                </div>
-              )}
+                )}
+                {isAdmin && (
+                  <>
+                    <button
+                      onClick={() => openModal(p)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> 编辑
+                    </button>
+                    <button
+                      onClick={() => handleDelete(p.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-md border border-red-100 text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> 删除
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         ))}
       </div>
+
+      {/* Detail Quick-View Modal */}
+      {detailItem && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4"
+          onClick={() => setDetailItem(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">{detailItem.sku}</span>
+                  <span className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">{detailItem.category}</span>
+                </div>
+                <h3 className="font-bold text-slate-900 mt-1">{detailItem.name_en}</h3>
+                {detailItem.name_cn && <p className="text-xs text-slate-500">{detailItem.name_cn}</p>}
+              </div>
+              <button onClick={() => setDetailItem(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center min-h-[210px]">
+                  {detailItem.image_url ? (
+                    <img src={detailItem.image_url} alt={detailItem.name_en} className="w-full h-full max-h-[280px] object-contain bg-white" />
+                  ) : (
+                    <div className="text-slate-300 flex flex-col items-center gap-1 text-xs">
+                      <ImageIcon className="w-8 h-8" /> 暂无实拍图
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-2.5 text-sm">
+                  <div className="p-3 rounded-xl bg-blue-50 border border-blue-100">
+                    <div className="text-xs text-blue-700">参考 FOB 卖价（对外报价基准）</div>
+                    <div className="text-2xl font-bold text-slate-900 mt-0.5">
+                      ${Number(detailItem.unit_price).toLocaleString()} <span className="text-xs font-normal text-slate-500">/ {detailItem.unit}</span>
+                    </div>
+                  </div>
+                  {isAdmin && detailItem.cost_cny ? (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+                      <div className="font-semibold text-amber-800">内部工厂底价核算（仅管理员可见）</div>
+                      <div>2026 出厂含税底价：<strong>¥{Number(detailItem.cost_cny).toLocaleString()}</strong></div>
+                      <div>
+                        按 7.25 汇率折算成本：≈ ${Math.round(Number(detailItem.cost_cny) / 7.25).toLocaleString()} · 退税率 {detailItem.rebate_rate ?? 13}%
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-3">
+                    <div><span className="text-slate-400">功率：</span><strong>{detailItem.power_kw} / {detailItem.power_kva}</strong></div>
+                    <div><span className="text-slate-400">电压/频率：</span>{detailItem.voltage_freq}</div>
+                    <div className="col-span-2"><span className="text-slate-400">发动机：</span><strong>{detailItem.engine_brand || '-'}</strong></div>
+                    <div className="col-span-2"><span className="text-slate-400">电球配置：</span>{detailItem.alternator_brand || '-'}</div>
+                    <div><span className="text-slate-400">尺寸(mm)：</span>{detailItem.dimension_mm || '-'}</div>
+                    <div><span className="text-slate-400">体积：</span>{detailItem.cbm} CBM</div>
+                    <div><span className="text-slate-400">净/毛重：</span>{detailItem.net_weight}/{detailItem.gross_weight} kg</div>
+                    <div><span className="text-slate-400">包装：</span>{detailItem.packing_type}</div>
+                  </div>
+                </div>
+              </div>
+              {detailItem.specs && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                  <div className="font-semibold text-slate-700">详细技术参数与选配说明</div>
+                  <div className="text-slate-600 whitespace-pre-wrap leading-relaxed">{detailItem.specs}</div>
+                </div>
+              )}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                <div><strong>HS 编码：</strong>{detailItem.hs_code || '-'}</div>
+                {detailItem.customs_elements && <div className="mt-1"><strong>报关要素：</strong>{detailItem.customs_elements}</div>}
+              </div>
+            </div>
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setDetailItem(null)}
+                className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                关闭
+              </button>
+              <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailItem;
+                      setDetailItem(null);
+                      openModal(target);
+                    }}
+                    className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    编辑机型参数
+                  </button>
+                )}
+                {onQuickQuote && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailItem;
+                      setDetailItem(null);
+                      onQuickQuote(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4" /> 用此机型立即出报价单 / PI / 合同 →
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal */}
       {modalOpen && (
@@ -388,11 +571,12 @@ export const Products: React.FC<Props> = ({ isAdmin }) => {
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
                   >
                     <option value="Cummins Series">康明斯系列 (Cummins)</option>
-                    <option value="Yuchai Series">玉柴系列 (Yuchai)</option>
                     <option value="Perkins Series">帕金斯系列 (Perkins)</option>
+                    <option value="Leiteng Series">潍坊雷腾动力 (Leiteng)</option>
+                    <option value="Yuchai Series">玉柴系列 (Yuchai)</option>
                     <option value="Shangchai Series">上柴系列 (Shangchai)</option>
-                    <option value="Jichai Series">济柴系列 (Jichai)</option>
-                    <option value="Water Pump Series">柴油水泵机组 (Water Pump)</option>
+                    <option value="Weichai Series">潍柴系列 (Weichai)</option>
+                    <option value="Portable Series">风冷小型一体机 (3-15kW)</option>
                     <option value="Silent Generator">静音型柴油发电机</option>
                     <option value="Open Type">开架式柴油发电机</option>
                     <option value="Mobile Trailer">拖车式移动电站</option>

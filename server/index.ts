@@ -23,6 +23,11 @@ const HOST = process.env.HOST || '127.0.0.1';
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
 
+// Serve only public product catalog photos (never order attachments)
+const productPhotosDir = path.join(uploadsDir, 'products');
+fs.mkdirSync(productPhotosDir, { recursive: true });
+app.use('/uploads/products', express.static(productPhotosDir, { maxAge: '7d' }));
+
 function isAdmin(req: express.Request): boolean {
   return req.user?.role === 'admin';
 }
@@ -515,9 +520,9 @@ app.get('/api/products', (req, res) => {
     q
       ? db.prepare(`
           SELECT * FROM products
-          WHERE sku LIKE ? OR name_en LIKE ? OR name_cn LIKE ? OR engine_brand LIKE ? OR power_kva LIKE ? OR power_kw LIKE ? OR category LIKE ?
+          WHERE sku LIKE ? OR name_en LIKE ? OR name_cn LIKE ? OR engine_brand LIKE ? OR alternator_brand LIKE ? OR power_kva LIKE ? OR power_kw LIKE ? OR category LIKE ? OR specs LIKE ?
           ORDER BY id ASC
-        `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
+        `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
       : db.prepare('SELECT * FROM products ORDER BY id ASC').all()
   ) as any[];
 
