@@ -10,10 +10,48 @@ function apiUrl(url: string): string {
 export function resolveAssetUrl(url?: string): string {
   const s = String(url || '').trim();
   if (!s) return '';
-  if (API_BASE && s.startsWith('/') && !s.startsWith('//') && !s.startsWith(`${API_BASE}/`)) {
+  if (
+    API_BASE &&
+    s.startsWith('/') &&
+    !s.startsWith('//') &&
+    !s.startsWith(`${API_BASE}/`) &&
+    !s.startsWith('/studio/') &&
+    !s.startsWith('/kb/')
+  ) {
     return `${API_BASE}${s}`;
   }
   return s;
+}
+
+export interface StudioLibraryItem {
+  name: string;
+  rel_path: string;
+  folder: string;
+  type: 'image' | 'video';
+  orientation: 'portrait' | 'landscape' | 'square';
+  width: number;
+  height: number;
+  seconds?: number;
+  size_mb: number;
+  url: string;
+  thumb_url: string;
+}
+
+export async function fetchStudioLibraryImages(): Promise<{ folders: string[]; files: StudioLibraryItem[] }> {
+  const res = await fetch('/studio/api/library?kind=image&limit=1000', { credentials: 'same-origin' });
+  if (!res.ok) {
+    throw new Error('暂无法读取共享素材库（请确认视频工作台服务已启动）');
+  }
+  const data = await res.json();
+  const files: StudioLibraryItem[] = (data.files || [])
+    .filter((f: any) => f.type === 'image')
+    .map((f: any) => ({
+      ...f,
+      url: typeof f.url === 'string' && f.url.startsWith('/api/') ? `/studio${f.url}` : f.url,
+      thumb_url: typeof f.thumb_url === 'string' && f.thumb_url.startsWith('/api/') ? `/studio${f.thumb_url}` : (f.thumb_url || f.url),
+    }));
+  const folders: string[] = [...new Set(files.map((f) => f.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  return { folders, files };
 }
 
 let onUnauthorizedCallback: (() => void) | null = null;

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw, FileText, Eye } from 'lucide-react';
-import { api } from '../api';
+import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
+import { LibraryImagePickerModal } from './LibraryImagePickerModal';
 import type { Product } from '../types';
 
 const EMPTY_PRODUCT: Partial<Product> = {
@@ -81,6 +82,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [activeSeries, setActiveSeries] = useState('all');
   const [powerRange, setPowerRange] = useState('all');
   const [powerTier, setPowerTier] = useState('all');
+  const [visibleLimit, setVisibleLimit] = useState(18);
+  const [libImgPickerOpen, setLibImgPickerOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<Product | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [liveFx, setLiveFx] = useState<{ rate: number; source: string; fallback?: boolean } | null>(null);
@@ -383,15 +386,20 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {list
+      {(() => {
+        const filteredList = list
           .filter((p) => activeSeries === 'all' || p.category === activeSeries)
           .filter((p) => powerTier === 'all' || (p.power_tier || 'standard_80') === powerTier)
           .filter((p) => {
             const rule = POWER_RANGES.find((r) => r.id === powerRange);
             return !rule || rule.match(parseKwNumber(p.power_kw));
-          })
-          .map((p) => (
+          });
+        const shownList = filteredList.slice(0, visibleLimit);
+        const remainingList = filteredList.length - shownList.length;
+        return (
+          <>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {shownList.map((p) => (
           <div key={p.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2">
@@ -425,7 +433,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
               <div className="flex items-start gap-3 mt-3">
                 {p.image_url ? (
                   <img
-                    src={p.image_url}
+                    src={resolveAssetUrl(p.image_url)}
                     alt={p.name_en}
                     loading="lazy"
                     onClick={() => setDetailItem(p)}
@@ -531,6 +539,20 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
           </div>
         ))}
       </div>
+      {remainingList > 0 && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => setVisibleLimit((v) => v + 18)}
+            className="px-5 py-2 rounded-lg border border-slate-300 bg-white hover:border-blue-500 hover:text-blue-600 text-xs font-medium text-slate-700 cursor-pointer transition"
+          >
+            按需加载更多机型（再看 {Math.min(18, remainingList)} 款 · 剩余 {remainingList} 款，已显示 {shownList.length}/{filteredList.length}）
+          </button>
+        </div>
+      )}
+          </>
+        );
+      })()}
 
       {/* Detail Quick-View Modal */}
       {detailItem && (
@@ -901,16 +923,24 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                   <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50/60">
                     <div className="w-20 h-16 rounded-md border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
                       {editing.image_url ? (
-                        <img src={editing.image_url} alt="preview" className="max-w-full max-h-full object-contain" />
+                        <img src={resolveAssetUrl(editing.image_url)} alt="preview" className="max-w-full max-h-full object-contain" />
                       ) : (
                         <ImageIcon className="w-5 h-5 text-slate-300" />
                       )}
                     </div>
                     <div className="flex-1 min-w-[200px] space-y-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLibImgPickerOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          从共享素材库带图挑选
+                        </button>
                         <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">
                           <Upload className="w-3.5 h-3.5" />
-                          上传发电机照片
+                          上传本地照片
                           <input
                             type="file"
                             accept="image/*"
@@ -976,6 +1006,13 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
           </div>
         </div>
       )}
+
+      <LibraryImagePickerModal
+        open={libImgPickerOpen}
+        title="从共享素材库为当前机型挑选实拍图"
+        onSelectDataUrl={(dataUrl) => setEditing((prev) => ({ ...prev, image_url: dataUrl }))}
+        onClose={() => setLibImgPickerOpen(false)}
+      />
     </div>
   );
 };

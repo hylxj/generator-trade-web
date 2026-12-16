@@ -20,6 +20,9 @@ import {
   AlertTriangle,
   Copy,
   X,
+  Image as ImageIcon,
+  Building2,
+  Zap,
 } from 'lucide-react';
 import { api, resolveAssetUrl } from '../api';
 import { DOC_THEMES, getDocTheme } from '../data/themes';
@@ -28,6 +31,9 @@ import { CONTRACT_TEMPLATES, getContractTemplate, parseCustomClauses, type Contr
 import { buildOutreachTemplate, evaluateContainer, exportOrderToExcel, parseInquiryText } from '../utils/tradeTools';
 import { OrderExtrasPanel } from './OrderExtrasPanel';
 import { ContractAnnexes } from './ContractAnnexes';
+import { ProductPickerModal } from './ProductPickerModal';
+import { LibraryImagePickerModal } from './LibraryImagePickerModal';
+import { CustomerPickerModal } from './CustomerPickerModal';
 import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
 
 type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
@@ -120,26 +126,19 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const [sopFreq, setSopFreq] = useState('50Hz / 1500RPM');
   const [sopCanopy, setSopCanopy] = useState('Open Type');
   const [prodPickerQuery, setProdPickerQuery] = useState('');
+  const [prodPickerOpen, setProdPickerOpen] = useState(false);
+  const [custPickerOpen, setCustPickerOpen] = useState(false);
+  const [itemImgPickerIdx, setItemImgPickerIdx] = useState<number | null>(null);
 
-  const PROD_GROUPS: { key: string; label: string }[] = [
-    { key: 'Cummins Series', label: '康明斯系列 (Cummins · 国外品牌)' },
-    { key: 'Perkins Series', label: '帕金斯系列 (Perkins · 国外品牌)' },
-    { key: 'Leiteng Series', label: '潍坊雷腾动力 (原厂直供)' },
-    { key: 'Yuchai Series', label: '玉柴系列 (Yuchai)' },
-    { key: 'Shangchai Series', label: '上柴系列 (Shangchai)' },
-    { key: 'Weichai Series', label: '潍柴系列 (Weichai)' },
-    { key: 'Portable Series', label: '风冷小型一体机 (3–15kW)' },
-  ];
-
-  const filteredPickerProducts = useMemo(() => {
-    const q = prodPickerQuery.trim().toLowerCase();
-    if (!q) return products;
-    const terms = q.split(/\s+/).filter(Boolean);
-    return products.filter((p) => {
-      const hay = `${p.sku} ${p.name_cn} ${p.name_en} ${p.category} ${p.power_kw} ${p.power_kva} ${p.engine_brand}`.toLowerCase();
-      return terms.every((t) => hay.includes(t));
-    });
-  }, [products, prodPickerQuery]);
+  const addedCounts = useMemo(() => {
+    const map: Record<number, number> = {};
+    for (const it of order.items || []) {
+      if (it.product_id) {
+        map[it.product_id] = (map[it.product_id] || 0) + Number(it.quantity || 1);
+      }
+    }
+    return map;
+  }, [order.items]);
 
   const applySopToNotes = () => {
     const line = `Confirmed Technical Baseline: Voltage ${sopVolt}, Frequency ${sopFreq}, Enclosure: ${sopCanopy}, Duty: ${sopDuty}, Radiator: 40°C Aluminum (standard).`;
@@ -286,31 +285,40 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     });
   };
 
-  const handleAddProduct = (prodIdStr: string) => {
-    if (!prodIdStr) return;
-    const p = products.find((x) => x.id === Number(prodIdStr));
-    if (!p) return;
-    const newItem: OrderItem = {
-      product_id: p.id,
-      sku: p.sku,
-      name_en: p.name_en,
-      name_cn: p.name_cn,
-      specs: p.specs,
-      hs_code: p.hs_code,
-      customs_elements: p.customs_elements,
-      image_url: p.image_url,
-      quantity: 1,
-      unit: p.unit || 'SET',
-      unit_price: p.unit_price,
-      amount: p.unit_price,
-      packing_type: p.packing_type || 'Plywood Case',
-      packages: 1,
-      cbm_unit: p.cbm,
-      nw_unit: p.net_weight,
-      gw_unit: p.gross_weight,
-      cost_cny: p.cost_cny || 0,
-    };
-    setOrder({ ...order, items: [...items, newItem] });
+  const handleAddProductObj = (p: Product) => {
+    setOrder((prev) => {
+      const curItems = prev.items || [];
+      const existIdx = curItems.findIndex((it) => it.product_id === p.id);
+      if (existIdx >= 0) {
+        const nextItems = curItems.map((it, idx) => {
+          if (idx !== existIdx) return it;
+          const qty = Number(it.quantity || 1) + 1;
+          return { ...it, quantity: qty, amount: Number((qty * Number(it.unit_price || 0)).toFixed(2)) };
+        });
+        return { ...prev, items: nextItems };
+      }
+      const newItem: OrderItem = {
+        product_id: p.id,
+        sku: p.sku,
+        name_en: p.name_en,
+        name_cn: p.name_cn,
+        specs: p.specs,
+        hs_code: p.hs_code,
+        customs_elements: p.customs_elements,
+        image_url: p.image_url,
+        quantity: 1,
+        unit: p.unit || 'SET',
+        unit_price: p.unit_price,
+        amount: p.unit_price,
+        packing_type: p.packing_type || 'Plywood Case',
+        packages: 1,
+        cbm_unit: p.cbm,
+        nw_unit: p.net_weight,
+        gw_unit: p.gross_weight,
+        cost_cny: p.cost_cny || 0,
+      };
+      return { ...prev, items: [...curItems, newItem] };
+    });
   };
 
   const handleAddBlankItem = () => {
@@ -580,18 +588,23 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
 
               <div>
                 <label className="block text-xs text-slate-500 mb-1">从客户库一键导入（或下方手动修改）</label>
-                <select
-                  value={order.customer_id || ''}
-                  onChange={(e) => handleSelectCustomer(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+                <button
+                  type="button"
+                  onClick={() => setCustPickerOpen(true)}
+                  className="w-full flex items-center justify-between gap-2 border border-slate-200 hover:border-blue-400 rounded-lg px-3 py-2 text-sm bg-slate-50/70 hover:bg-blue-50/40 transition cursor-pointer text-left"
                 >
-                  <option value="">-- 选择已有客户自动填充抬头 --</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.company_name} ({c.country})
-                    </option>
-                  ))}
-                </select>
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span className="truncate font-medium text-slate-800">
+                      {order.customer_id
+                        ? `${order.buyer_company || '已选客户'}${order.buyer_country ? ` (${order.buyer_country})` : ''}`
+                        : `从海外客户库检索挑选（共 ${customers.length} 位客户）`}
+                    </span>
+                  </span>
+                  <span className="text-xs text-blue-600 font-semibold shrink-0">
+                    {order.customer_id ? '更换客户' : '浏览选择'}
+                  </span>
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-sm">
@@ -879,60 +892,50 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 </button>
               </div>
 
-              <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="search"
                   value={prodPickerQuery}
                   onChange={(e) => setProdPickerQuery(e.target.value)}
-                  placeholder="快速筛品牌/功率（如：康明斯 100 / 帕金斯 50 / 玉柴 300 / 短轴 / 足功率）..."
-                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <select
-                  value=""
-                  onChange={(e) => {
-                    handleAddProduct(e.target.value);
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      setProdPickerOpen(true);
+                    }
                   }}
-                  className="w-full border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2 text-sm text-blue-900 font-medium"
+                  placeholder="输品牌/功率回车选机（如：康明斯 100 / 帕金斯 50 / 玉柴 300）..."
+                  className="flex-1 min-w-[200px] border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setProdPickerOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs cursor-pointer shrink-0"
                 >
-                  <option value="">
-                    + 从发电机机型库快速添加（中文选机，自动带出纯英文报价品名与规格 · 共 {filteredPickerProducts.length} 款）
-                  </option>
-                  {PROD_GROUPS.map((grp) => {
-                    const grpItems = filteredPickerProducts.filter((p) => p.category === grp.key);
-                    if (!grpItems.length) return null;
-                    return (
-                      <optgroup key={grp.key} label={grp.label}>
-                        {grpItems.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            [{p.sku}] {p.name_cn || p.name_en} — ${Number(p.unit_price).toLocaleString()}
-                            {isAdmin && p.cost_cny ? ` (含+${Number(p.markup_pct ?? 18)}%, 底价¥${Number(p.cost_cny).toLocaleString()})` : ''} | {p.cbm} CBM
-                          </option>
-                        ))}
-                      </optgroup>
-                    );
-                  })}
-                  {(() => {
-                    const knownKeys = new Set(PROD_GROUPS.map((g) => g.key));
-                    const others = filteredPickerProducts.filter((p) => !knownKeys.has(p.category));
-                    if (!others.length) return null;
-                    return (
-                      <optgroup label="其他机型 / 选配件">
-                        {others.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            [{p.sku}] {p.name_cn || p.name_en} — ${Number(p.unit_price).toLocaleString()} | {p.cbm} CBM
-                          </option>
-                        ))}
-                      </optgroup>
-                    );
-                  })()}
-                </select>
+                  <Zap className="w-3.5 h-3.5" />
+                  带图挑选发电机机型（{products.length} 款）
+                </button>
               </div>
 
               <div className="space-y-2.5">
                 {items.map((it, idx) => (
                   <div key={idx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-2">
                     <div className="flex items-end gap-2">
-                      <div className="w-28">
+                      <button
+                        type="button"
+                        onClick={() => setItemImgPickerIdx(idx)}
+                        title="点击从共享素材库更换此行发电机实拍图"
+                        className="w-14 h-11 rounded-md border border-slate-200 hover:border-blue-500 bg-white overflow-hidden shrink-0 flex items-center justify-center relative group cursor-pointer"
+                      >
+                        {it.image_url ? (
+                          <img src={resolveAssetUrl(it.image_url)} alt={it.sku} className="w-full h-full object-cover" />
+                        ) : (
+                          <ImageIcon className="w-4 h-4 text-slate-300" />
+                        )}
+                        <span className="absolute inset-0 bg-slate-900/50 text-white text-[9px] font-medium opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                          换图
+                        </span>
+                      </button>
+                      <div className="w-24">
                         <span className="block text-[10px] text-slate-400 mb-0.5">型号 / SKU</span>
                         <input
                           value={it.sku}
@@ -1448,7 +1451,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                                 <td className="px-2 py-1.5 align-middle text-center">
                                   {it.image_url ? (
                                     <img
-                                      src={it.image_url}
+                                      src={resolveAssetUrl(it.image_url)}
                                       alt={it.sku}
                                       className="w-12 h-10 object-cover rounded border border-slate-200 mx-auto"
                                     />
@@ -1718,6 +1721,38 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
           </div>
         </div>
       )}
+
+      {/* Visual Generator Picker Modal */}
+      <ProductPickerModal
+        open={prodPickerOpen}
+        products={products}
+        isAdmin={isAdmin}
+        addedCounts={addedCounts}
+        initialQuery={prodPickerQuery}
+        onAdd={handleAddProductObj}
+        onClose={() => setProdPickerOpen(false)}
+      />
+
+      {/* Visual Customer Picker Modal */}
+      <CustomerPickerModal
+        open={custPickerOpen}
+        customers={customers}
+        selectedId={order.customer_id}
+        onSelect={(c) => handleSelectCustomer(String(c.id))}
+        onClose={() => setCustPickerOpen(false)}
+      />
+
+      {/* Shared Library Photo Picker for Line Item */}
+      <LibraryImagePickerModal
+        open={itemImgPickerIdx !== null}
+        title="从共享素材库更换报价明细实拍图"
+        onSelectDataUrl={(dataUrl) => {
+          if (itemImgPickerIdx !== null) {
+            updateItem(itemImgPickerIdx, { image_url: dataUrl });
+          }
+        }}
+        onClose={() => setItemImgPickerIdx(null)}
+      />
     </div>
   );
 };
