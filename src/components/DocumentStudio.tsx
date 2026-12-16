@@ -33,6 +33,7 @@ import { OrderExtrasPanel } from './OrderExtrasPanel';
 import { ContractAnnexes } from './ContractAnnexes';
 import { ProductPickerModal } from './ProductPickerModal';
 import { LibraryImagePickerModal } from './LibraryImagePickerModal';
+import { AutoTextarea } from './AutoTextarea';
 import { CustomerPickerModal } from './CustomerPickerModal';
 import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
 
@@ -610,7 +611,8 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
               <div className="grid grid-cols-2 gap-2.5 text-sm">
                 <div className="col-span-2">
                   <label className="block text-[11px] text-slate-500 mb-0.5">买方公司全称 *</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     placeholder="买方公司全称"
                     value={order.buyer_company}
                     onChange={(e) => setOrder({ ...order, buyer_company: e.target.value })}
@@ -655,7 +657,8 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 </div>
                 <div className="col-span-2">
                   <label className="block text-[11px] text-slate-500 mb-0.5">买方详细地址</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     placeholder="买方注册/收货地址"
                     value={order.buyer_address}
                     onChange={(e) => setOrder({ ...order, buyer_address: e.target.value })}
@@ -782,18 +785,20 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 </div>
                 <div className="col-span-3">
                   <label className="block text-[11px] text-slate-500 mb-0.5">付款条款</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={order.payment_terms}
                     onChange={(e) => setOrder({ ...order, payment_terms: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm"
                   />
                 </div>
                 <div className="col-span-2">
                   <label className="block text-[11px] text-slate-500 mb-0.5">交货期</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={order.delivery_time}
                     onChange={(e) => setOrder({ ...order, delivery_time: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm"
                   />
                 </div>
                 <div>
@@ -858,8 +863,8 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 <div className="col-span-3 grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-0.5">唛头 (Shipping Marks)</label>
-                    <textarea
-                      rows={2}
+                    <AutoTextarea
+                      minRows={2}
                       placeholder="外箱唛头"
                       value={order.shipping_marks}
                       onChange={(e) => setOrder({ ...order, shipping_marks: e.target.value })}
@@ -868,8 +873,8 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-0.5">单据特别备注 (Remarks)</label>
-                    <textarea
-                      rows={2}
+                    <AutoTextarea
+                      minRows={2}
                       placeholder="特别约定或备注"
                       value={order.notes}
                       onChange={(e) => setOrder({ ...order, notes: e.target.value })}
@@ -919,12 +924,12 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
               <div className="space-y-2.5">
                 {items.map((it, idx) => (
                   <div key={idx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-2">
-                    <div className="flex items-end gap-2">
+                    <div className="flex items-start gap-2">
                       <button
                         type="button"
                         onClick={() => setItemImgPickerIdx(idx)}
                         title="点击从共享素材库更换此行发电机实拍图"
-                        className="w-14 h-11 rounded-md border border-slate-200 hover:border-blue-500 bg-white overflow-hidden shrink-0 flex items-center justify-center relative group cursor-pointer"
+                        className="mt-3.5 w-14 h-11 rounded-md border border-slate-200 hover:border-blue-500 bg-white overflow-hidden shrink-0 flex items-center justify-center relative group cursor-pointer"
                       >
                         {it.image_url ? (
                           <img src={resolveAssetUrl(it.image_url)} alt={it.sku} className="w-full h-full object-cover" />
@@ -935,7 +940,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                           换图
                         </span>
                       </button>
-                      <div className="w-24">
+                      <div className="w-24 shrink-0">
                         <span className="block text-[10px] text-slate-400 mb-0.5">型号 / SKU</span>
                         <input
                           value={it.sku}
@@ -944,11 +949,12 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                           className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-mono bg-white"
                         />
                       </div>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <span className="block text-[10px] text-slate-400 mb-0.5 truncate" title={it.name_cn || ''}>
                           英文品名（对外展示，不含中文）{it.name_cn ? ` · 内部对照：${it.name_cn}` : ''}
                         </span>
-                        <input
+                        <AutoTextarea
+                          minRows={1}
                           value={it.name_en}
                           onChange={(e) => updateItem(idx, { name_en: e.target.value })}
                           placeholder="英文品名"
@@ -957,7 +963,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                       </div>
                       <button
                         onClick={() => removeItem(idx)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="mt-4 p-1.5 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
                         title="删除该行"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -965,11 +971,13 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     </div>
                     <div>
                       <span className="block text-[10px] text-slate-400 mb-0.5">技术规格（功率 / 发动机 / 电球 / 电压频率）</span>
-                      <input
+                      <AutoTextarea
+                        minRows={2}
+                        maxHeight={360}
                         value={it.specs}
                         onChange={(e) => updateItem(idx, { specs: e.target.value })}
                         placeholder="技术规格"
-                        className="w-full border border-slate-200 rounded px-2 py-1 text-xs bg-white text-slate-600"
+                        className="w-full border border-slate-200 rounded px-2 py-1.5 text-xs bg-white text-slate-600"
                       />
                     </div>
                     <div className={`grid gap-2 text-xs ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'}`}>
@@ -1156,25 +1164,27 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                 <div className="text-[11px] text-slate-500">{contractTpl.desc}</div>
 
                 {editingClauses && contractTpl.id !== 'compact' && (
-                  <div className="pt-2 border-t border-slate-100 space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
                     {activeClauses.map((clause, idx) => (
                       <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <input
+                        <div className="flex items-start gap-2">
+                          <AutoTextarea
+                            minRows={1}
                             value={clause.title}
                             onChange={(e) => handleUpdateClause(idx, { title: e.target.value })}
                             className="flex-1 text-xs font-semibold bg-white border border-slate-200 rounded px-2 py-1"
                           />
                           <button
                             onClick={() => handleRemoveClause(idx)}
-                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
                             title="删除该条款"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        <textarea
-                          rows={3}
+                        <AutoTextarea
+                          minRows={3}
+                          maxHeight={420}
                           value={clause.body}
                           onChange={(e) => handleUpdateClause(idx, { body: e.target.value })}
                           className="w-full text-xs bg-white border border-slate-200 rounded p-2 leading-relaxed"
@@ -1639,8 +1649,9 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
               <p className="text-xs text-slate-500">
                 直接粘贴客户的英文询盘邮件或 WhatsApp 消息，系统会在本地自动识别买方公司、邮箱、电话、贸易术语、目的港以及功率（kVA/kW）并匹配你产品库中的发电机：
               </p>
-              <textarea
-                rows={6}
+              <AutoTextarea
+                minRows={5}
+                maxHeight={400}
                 value={inquiryText}
                 onChange={(e) => setInquiryText(e.target.value)}
                 placeholder="示例：Hi, I'm Ahmed from Al-Noor Energy LLC, please quote 2 units of 100kVA Perkins silent generator and ATS cabinet, CIF Lagos, email: ahmed@alnoor.com, phone +234-803-111-2233"
@@ -1702,9 +1713,10 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                   </button>
                 ))}
               </div>
-              <textarea
+              <AutoTextarea
                 readOnly
-                rows={13}
+                minRows={10}
+                maxHeight={480}
                 value={outreachContent}
                 className="w-full border border-slate-200 rounded-lg p-3 text-xs font-mono leading-relaxed bg-slate-50 text-slate-800"
               />

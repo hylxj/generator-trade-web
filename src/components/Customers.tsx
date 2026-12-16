@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Search, MessageSquare, Pencil, Trash2, X, Globe, Mail, Phone } from 'lucide-react';
 import { api } from '../api';
+import { AutoTextarea } from './AutoTextarea';
 import type { Customer, CustomerFollowup } from '../types';
 
 const EMPTY_CUSTOMER: Partial<Customer> = {
@@ -212,10 +213,11 @@ export const Customers: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddFollowup} className="mt-3 space-y-2 border-b border-slate-100 pb-4">
-              <textarea
+              <AutoTextarea
                 value={fuContent}
                 onChange={(e) => setFuContent(e.target.value)}
-                rows={2}
+                minRows={2}
+                maxHeight={260}
                 placeholder="记录本次沟通进展（如已发 50kVA 报价、客户关注交期）..."
                 className="w-full text-sm border border-slate-200 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
@@ -263,8 +265,9 @@ export const Customers: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-600 mb-1">客户公司全称 (用于单证买方抬头) *</label>
-                  <input
+                  <AutoTextarea
                     required
+                    minRows={1}
                     value={editing.company_name || ''}
                     onChange={(e) => setEditing({ ...editing, company_name: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -363,7 +366,8 @@ export const Customers: React.FC = () => {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-600 mb-1">详细收货地址</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={editing.address || ''}
                     onChange={(e) => setEditing({ ...editing, address: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -371,8 +375,9 @@ export const Customers: React.FC = () => {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-600 mb-1">客户备注 / 采购偏好</label>
-                  <textarea
-                    rows={2}
+                  <AutoTextarea
+                    minRows={2}
+                    maxHeight={360}
                     value={editing.notes || ''}
                     onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"

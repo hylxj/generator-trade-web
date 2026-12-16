@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Save, CheckCircle2, Upload, Trash2, Download, ShieldCheck, KeyRound, Database, Users, UserPlus } from 'lucide-react';
 import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
+import { AutoTextarea } from './AutoTextarea';
 import type { AuthUser, CompanyProfile } from '../types';
 
 interface Props {
@@ -218,7 +219,8 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-600 mb-1">英文地址</label>
-              <input
+              <AutoTextarea
+                minRows={1}
                 value={form.address_en}
                 onChange={(e) => setForm({ ...form, address_en: e.target.value })}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -226,7 +228,8 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-600 mb-1">中文地址</label>
-              <input
+              <AutoTextarea
+                minRows={1}
                 value={form.address_cn}
                 onChange={(e) => setForm({ ...form, address_cn: e.target.value })}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -321,7 +324,8 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-600 mb-1">Bank Address 银行地址</label>
-              <input
+              <AutoTextarea
+                minRows={1}
                 value={form.bank_address}
                 onChange={(e) => setForm({ ...form, bank_address: e.target.value })}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -336,7 +340,8 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">质保条款 (Warranty)</label>
-              <input
+              <AutoTextarea
+                minRows={2}
                 value={form.default_warranty}
                 onChange={(e) => setForm({ ...form, default_warranty: e.target.value })}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -344,8 +349,9 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">标准出厂测试与包装备注</label>
-              <textarea
-                rows={3}
+              <AutoTextarea
+                minRows={3}
+                maxHeight={460}
                 value={form.default_terms}
                 onChange={(e) => setForm({ ...form, default_terms: e.target.value })}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"

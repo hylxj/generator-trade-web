@@ -168,7 +168,8 @@
       width: 100%; padding: 9px 12px; border-radius: 9px;
       border: 1px solid rgba(148,163,184,.26); background: #0b1120; color: #f8fafc; font-size: 13px;
     }
-    .field textarea { min-height: 90px; resize: vertical; font-family: inherit; }
+    .field textarea { min-height: 90px; resize: vertical; font-family: inherit; line-height: 1.5; display: block; }
+    .field textarea.compact { min-height: 38px; }
     .preview-iframe { width: 100%; height: 74vh; border: none; border-radius: 10px; background: #fff; }
     .preview-img { max-width: 100%; max-height: 74vh; display: block; margin: 0 auto; border-radius: 10px; }
     .preview-text {
@@ -349,7 +350,7 @@
         </div>
         <div class="field">
           <label>资料标题（上传文件时留空自动使用文件名）</label>
-          <input type="text" id="upTitle" placeholder="例如：2026年雷腾动力30kW-400kW技术参数表" />
+          <textarea class="compact" rows="1" id="upTitle" placeholder="例如：2026年雷腾动力30kW-400kW技术参数表"></textarea>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div class="field">
@@ -363,7 +364,7 @@
         </div>
         <div class="field">
           <label>标签（逗号分隔，便于检索）</label>
-          <input type="text" id="upTags" placeholder="例如：雷腾, 30kW, 技术参数, 英文" />
+          <textarea class="compact" rows="1" id="upTags" placeholder="例如：雷腾, 30kW, 技术参数, 英文"></textarea>
         </div>
         <div class="field">
           <label>简介 / 备注</label>
@@ -391,12 +392,12 @@
       </div>
       <div class="modal-body">
         <input type="hidden" id="edId" />
-        <div class="field"><label>标题</label><input type="text" id="edTitle" /></div>
+        <div class="field"><label>标题</label><textarea class="compact" rows="1" id="edTitle"></textarea></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div class="field"><label>分类</label><select id="edCategory"></select></div>
           <div class="field"><label>可见权限</label><select id="edVisibility"></select></div>
         </div>
-        <div class="field"><label>标签</label><input type="text" id="edTags" /></div>
+        <div class="field"><label>标签</label><textarea class="compact" rows="1" id="edTags"></textarea></div>
         <div class="field"><label>简介</label><textarea id="edSummary"></textarea></div>
       </div>
       <div class="modal-ftr">
@@ -443,8 +444,30 @@
       }
       return html;
     }
-    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function autoGrow(el) {
+      if (!el || el.tagName !== 'TEXTAREA') return;
+      const minH = parseFloat(getComputedStyle(el).minHeight) || 38;
+      const maxH = 380;
+      el.style.height = 'auto';
+      const sh = el.scrollHeight;
+      if (sh <= 0) return;
+      const extra = Math.max(0, el.offsetHeight - el.clientHeight);
+      const next = Math.max(minH, sh + extra);
+      if (next > maxH) {
+        el.style.height = maxH + 'px';
+        el.style.overflowY = 'auto';
+      } else {
+        el.style.height = next + 'px';
+        el.style.overflowY = 'hidden';
+      }
+    }
+    function openModal(id) {
+      const m = document.getElementById(id);
+      m.classList.add('open');
+      requestAnimationFrame(() => m.querySelectorAll('textarea').forEach(autoGrow));
+    }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    document.querySelectorAll('textarea').forEach((ta) => ta.addEventListener('input', () => autoGrow(ta)));
 
     function switchUploadMode(mode) {
       UPLOAD_MODE = mode;
@@ -452,6 +475,7 @@
       document.getElementById('tabNoteBtn').classList.toggle('active', mode === 'note');
       document.getElementById('fileField').classList.toggle('hidden', mode !== 'file');
       document.getElementById('noteBodyField').classList.toggle('hidden', mode !== 'note');
+      if (mode === 'note') requestAnimationFrame(() => autoGrow(document.getElementById('upContent')));
     }
 
     async function apiFetch(path, opts = {}) {

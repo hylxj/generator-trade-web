@@ -3,6 +3,7 @@ import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe
 import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
 import { LibraryImagePickerModal } from './LibraryImagePickerModal';
+import { AutoTextarea } from './AutoTextarea';
 import type { Product } from '../types';
 
 const EMPTY_PRODUCT: Partial<Product> = {
@@ -581,7 +582,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center min-h-[210px]">
                   {detailItem.image_url ? (
-                    <img src={detailItem.image_url} alt={detailItem.name_en} className="w-full h-full max-h-[280px] object-contain bg-white" />
+                    <img src={resolveAssetUrl(detailItem.image_url)} alt={detailItem.name_en} className="w-full h-full max-h-[280px] object-contain bg-white" />
                   ) : (
                     <div className="text-slate-300 flex flex-col items-center gap-1 text-xs">
                       <ImageIcon className="w-8 h-8" /> 暂无实拍图
@@ -679,14 +680,14 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
       {/* Modal */}
       {modalOpen && (
         <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-3xl w-full shadow-xl overflow-hidden">
+          <div className="bg-white rounded-xl max-w-4xl w-full shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-semibold text-slate-900">{editing.id ? '编辑机型 / 选配件' : '新增发电机机型 / 选配件'}</h3>
               <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSave} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+            <form onSubmit={handleSave} className="p-5 space-y-4 max-h-[86vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">型号 / SKU *</label>
@@ -759,8 +760,9 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-600 mb-1">英文品名 (用于外贸单证) *</label>
-                  <input
+                  <AutoTextarea
                     required
+                    minRows={1}
                     value={editing.name_en || ''}
                     onChange={(e) => setEditing({ ...editing, name_en: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -768,7 +770,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">中文品名 (用于报关单)</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={editing.name_cn || ''}
                     onChange={(e) => setEditing({ ...editing, name_cn: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -804,7 +807,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">发动机品牌及型号</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={editing.engine_brand || ''}
                     onChange={(e) => setEditing({ ...editing, engine_brand: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -812,7 +816,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">电球品牌及型号</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={editing.alternator_brand || ''}
                     onChange={(e) => setEditing({ ...editing, alternator_brand: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -863,7 +868,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">包装方式</label>
-                  <input
+                  <AutoTextarea
+                    minRows={1}
                     value={editing.packing_type || ''}
                     onChange={(e) => setEditing({ ...editing, packing_type: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
@@ -969,7 +975,9 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div className="sm:col-span-3">
                   <label className="block text-xs font-medium text-slate-600 mb-1">报关规范申报要素（用于出口报关单）</label>
-                  <input
+                  <AutoTextarea
+                    minRows={2}
+                    maxHeight={320}
                     value={editing.customs_elements || ''}
                     onChange={(e) => setEditing({ ...editing, customs_elements: e.target.value })}
                     placeholder="如：4|3|柴油发电用|50kVA|CUMMINS|PM-50SC"
@@ -978,8 +986,9 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div className="sm:col-span-3">
                   <label className="block text-xs font-medium text-slate-600 mb-1">详细技术规格描述（打印在报价单/PI/合同中）</label>
-                  <textarea
-                    rows={2}
+                  <AutoTextarea
+                    minRows={3}
+                    maxHeight={480}
                     value={editing.specs || ''}
                     onChange={(e) => setEditing({ ...editing, specs: e.target.value })}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
