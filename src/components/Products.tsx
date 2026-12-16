@@ -72,6 +72,32 @@ const POWER_TIERS = [
   { id: 'portable', label: '小型风冷（3–15kW）' },
 ];
 
+const POWER_FACTOR = 0.8;
+
+function parsePowerNumeric(raw?: string): string {
+  const m = String(raw || '').match(/(\d+(?:\.\d+)?)/);
+  return m ? m[1] : '';
+}
+
+function sanitizePowerInput(raw: string): string {
+  let cleaned = raw.replace(/[^\d.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx !== -1) {
+    cleaned = cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
+    const [intPart, decPart] = cleaned.split('.');
+    cleaned = `${intPart}.${decPart.slice(0, 2)}`;
+  }
+  if (cleaned.length > 1 && cleaned.startsWith('0') && cleaned[1] !== '.') {
+    cleaned = cleaned.replace(/^0+/, '') || '0';
+  }
+  return cleaned;
+}
+
+function formatPowerNum(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return String(Number(n.toFixed(2)));
+}
+
 function parseKwNumber(raw?: string): number {
   const m = String(raw || '').match(/(\d+(?:\.\d+)?)/);
   return m ? Number(m[1]) : 0;
@@ -92,6 +118,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [repricing, setRepricing] = useState(false);
   const [repriceMsg, setRepriceMsg] = useState('');
   const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
+  const [kvaInput, setKvaInput] = useState('');
+  const [kwInput, setKwInput] = useState('');
   const [dimL, setDimL] = useState('');
   const [dimW, setDimW] = useState('');
   const [dimH, setDimH] = useState('');
@@ -107,10 +135,50 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const openModal = (item: Partial<Product>) => {
     const parsed = parseDimensions(item.dimension_mm);
     setEditing(item);
+    setKvaInput(parsePowerNumeric(item.power_kva));
+    setKwInput(parsePowerNumeric(item.power_kw));
     setDimL(parsed.l);
     setDimW(parsed.w);
     setDimH(parsed.h);
     setModalOpen(true);
+  };
+
+  const handleKvaChange = (raw: string) => {
+    const cleaned = sanitizePowerInput(raw);
+    setKvaInput(cleaned);
+    if (!cleaned || cleaned === '.') {
+      setKwInput('');
+      setEditing((prev) => ({ ...prev, power_kva: '', power_kw: '' }));
+      return;
+    }
+    const kvaNum = Number(cleaned);
+    const kvaNorm = formatPowerNum(kvaNum);
+    const kwStr = formatPowerNum(kvaNum * POWER_FACTOR);
+    setKwInput(kwStr);
+    setEditing((prev) => ({
+      ...prev,
+      power_kva: kvaNorm ? `${kvaNorm}kVA` : '',
+      power_kw: kwStr ? `${kwStr}kW` : '',
+    }));
+  };
+
+  const handleKwChange = (raw: string) => {
+    const cleaned = sanitizePowerInput(raw);
+    setKwInput(cleaned);
+    if (!cleaned || cleaned === '.') {
+      setKvaInput('');
+      setEditing((prev) => ({ ...prev, power_kva: '', power_kw: '' }));
+      return;
+    }
+    const kwNum = Number(cleaned);
+    const kwNorm = formatPowerNum(kwNum);
+    const kvaStr = formatPowerNum(kwNum / POWER_FACTOR);
+    setKvaInput(kvaStr);
+    setEditing((prev) => ({
+      ...prev,
+      power_kva: kvaStr ? `${kvaStr}kVA` : '',
+      power_kw: kwNorm ? `${kwNorm}kW` : '',
+    }));
   };
 
   const handleDimensionChange = (nextL: string, nextW: string, nextH: string) => {
@@ -779,22 +847,40 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">功率 (kVA)</label>
-                  <input
-                    value={editing.power_kva || ''}
-                    onChange={(e) => setEditing({ ...editing, power_kva: e.target.value })}
-                    placeholder="如 50kVA"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  />
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    功率 (kVA) <span className="text-[11px] font-normal text-slate-400">· PF=0.8 双向换算</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={kvaInput}
+                      onChange={(e) => handleKvaChange(e.target.value)}
+                      placeholder="仅输入数字，如 50"
+                      className="w-full border border-slate-200 rounded-lg pl-3 pr-11 py-2 text-sm font-mono"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
+                      kVA
+                    </span>
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">功率 (kW)</label>
-                  <input
-                    value={editing.power_kw || ''}
-                    onChange={(e) => setEditing({ ...editing, power_kw: e.target.value })}
-                    placeholder="如 40kW"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  />
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    功率 (kW) <span className="text-[11px] font-normal text-slate-400">· 输入自动算 kVA</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={kwInput}
+                      onChange={(e) => handleKwChange(e.target.value)}
+                      placeholder="仅输入数字，如 40"
+                      className="w-full border border-slate-200 rounded-lg pl-3 pr-10 py-2 text-sm font-mono"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
+                      kW
+                    </span>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">电压 / 频率</label>
