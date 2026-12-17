@@ -74,6 +74,23 @@ const POWER_TIERS = [
 
 const POWER_FACTOR = 0.8;
 
+const UNIT_OPTIONS = [
+  { value: 'SET', label: 'SET（台 / 套 · 发电机组默认）' },
+  { value: 'UNIT', label: 'UNIT（台 / 单元）' },
+  { value: 'PCS', label: 'PCS（件 / 个 · 配件/滤芯/控制器）' },
+  { value: 'KIT', label: 'KIT（套 · 保养包/维修套件）' },
+  { value: 'PAIR', label: 'PAIR（对 / 副 · 电瓶/电缆接头）' },
+  { value: 'BOX', label: 'BOX（箱 / 盒）' },
+  { value: 'CTN', label: 'CTN（纸箱 Carton）' },
+  { value: 'CASE', label: 'CASE（木箱 Wooden/Plywood Case）' },
+  { value: 'PLT', label: 'PLT（托盘 Pallet）' },
+  { value: 'M', label: 'M（米 · 电缆/排烟管）' },
+  { value: 'ROLL', label: 'ROLL（卷 · 线缆/密封条）' },
+  { value: 'KG', label: 'KG（千克）' },
+  { value: 'L', label: 'L（升 · 机油/防冻液）' },
+  { value: 'LOT', label: 'LOT（批 · 整批备件/工程包）' },
+];
+
 function parsePowerNumeric(raw?: string): string {
   const m = String(raw || '').match(/(\d+(?:\.\d+)?)/);
   return m ? m[1] : '';
@@ -1003,11 +1020,20 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">计量单位</label>
-                  <input
+                  <select
                     value={editing.unit || 'SET'}
                     onChange={(e) => setEditing({ ...editing, unit: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  />
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+                  >
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u.value} value={u.value}>
+                        {u.label}
+                      </option>
+                    ))}
+                    {editing.unit && !UNIT_OPTIONS.some((u) => u.value === editing.unit) && (
+                      <option value={editing.unit}>{editing.unit}（当前自定义）</option>
+                    )}
+                  </select>
                 </div>
 
                 <div className="sm:col-span-3">
