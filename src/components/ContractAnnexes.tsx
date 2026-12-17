@@ -18,8 +18,13 @@ export const ContractAnnexes: React.FC<Props> = ({ lang, order, company, grandTo
   const fmt = (n: number) =>
     `${order.currency} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const deposit30 = Number((grandTotal * 0.3).toFixed(2));
-  const balance70 = Number((grandTotal - deposit30).toFixed(2));
+  // Parse deposit percentage from payment_terms (defaults to 50% / 50%)
+  const pctMatch = String(order.payment_terms || '').match(/(\d{1,3})\s*%/);
+  const rawPct = pctMatch ? Number(pctMatch[1]) : 50;
+  const depositPct = rawPct >= 1 && rawPct <= 100 ? rawPct : 50;
+  const balancePct = 100 - depositPct;
+  const depositAmt = Number((grandTotal * (depositPct / 100)).toFixed(2));
+  const balanceAmt = Number((grandTotal - depositAmt).toFixed(2));
 
   return (
     <div className="mt-6 space-y-6 border-t-2 pt-5" style={{ borderColor: theme.primary }}>
@@ -118,9 +123,13 @@ export const ContractAnnexes: React.FC<Props> = ({ lang, order, company, grandTo
               <td className="border px-2.5 py-1.5" style={{ borderColor: theme.border }}>
                 <div>{order.payment_terms}</div>
                 <div className="text-slate-500 text-[10px]">
-                  {zh
-                    ? `参考分期（按30%/70%）：预付定金 ${fmt(deposit30)}；装运前尾款 ${fmt(balance70)}`
-                    : `Reference (30%/70%): 30% Deposit ${fmt(deposit30)}; 70% Balance ${fmt(balance70)}`}
+                  {balancePct > 0
+                    ? zh
+                      ? `参考分期（按${depositPct}%/${balancePct}%）：预付定金 ${fmt(depositAmt)}；装运前尾款 ${fmt(balanceAmt)}`
+                      : `Reference (${depositPct}%/${balancePct}%): ${depositPct}% Deposit ${fmt(depositAmt)}; ${balancePct}% Balance ${fmt(balanceAmt)}`
+                    : zh
+                      ? `参考付款（100%全款预付）：${fmt(grandTotal)}`
+                      : `Reference (100% Prepayment): ${fmt(grandTotal)}`}
                 </div>
               </td>
             </tr>

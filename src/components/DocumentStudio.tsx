@@ -792,7 +792,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-3">
                   <label className="block text-[11px] text-slate-500 mb-0.5">交货期</label>
                   <AutoTextarea
                     minRows={1}
@@ -801,13 +801,25 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] text-slate-500 mb-0.5">提单号 B/L</label>
-                  <input
-                    value={order.bl_no}
-                    onChange={(e) => setOrder({ ...order, bl_no: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
-                  />
+                <div className="col-span-3 grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">提单号 B/L</label>
+                    <input
+                      value={order.bl_no}
+                      onChange={(e) => setOrder({ ...order, bl_no: e.target.value })}
+                      placeholder="订舱后填提单号"
+                      className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-0.5">船名 / 航次 (Vessel / Voyage)</label>
+                    <input
+                      value={order.vessel_voyage}
+                      onChange={(e) => setOrder({ ...order, vessel_voyage: e.target.value })}
+                      placeholder="如 COSCO SHIPPING / V.024E"
+                      className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-0.5">海运费</label>
@@ -1285,7 +1297,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     <div><span className="text-slate-400">主要 HS 编码：</span><b className="font-mono">{items[0]?.hs_code || '-'}</b></div>
                     <div><span className="text-slate-400">申报总金额：</span><b>{fmtMoney(totals.grandTotal)} ({order.incoterm})</b></div>
                     <div><span className="text-slate-400">启运港 → 运抵国/目的港：</span>{order.port_of_loading} → {order.port_of_discharge}</div>
-                    <div><span className="text-slate-400">提运单号 B/L：</span><b className="font-mono">{order.bl_no || '待订舱补填'}</b></div>
+                    <div><span className="text-slate-400">提运单号 B/L：</span><b className="font-mono">{order.bl_no || '待订舱补填'}</b>{order.vessel_voyage ? ` / ${order.vessel_voyage}` : ''}</div>
                     <div><span className="text-slate-400">件数 / 毛重 / 体积：</span>{totals.totalPackages} 件 / {totals.totalGw} kg / {totals.totalCbm.toFixed(2)} CBM</div>
                   </div>
 
@@ -1337,6 +1349,18 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                         <span className="text-slate-400">{activeDoc === 'quotation' ? lang.fields.validity : lang.fields.blNo}:</span>{' '}
                         {activeDoc === 'quotation' ? `${order.validity_days} Days` : order.bl_no || '-'}
                       </div>
+                      {(activeDoc === 'ci' || activeDoc === 'pl' || activeDoc === 'pi' || activeDoc === 'sc') && (
+                        <div>
+                          <span className="text-slate-400">{lang.fields.countryOfOrigin}:</span>{' '}
+                          <b>{lang.fields.originValue}</b>
+                        </div>
+                      )}
+                      {(activeDoc === 'ci' || activeDoc === 'pl' || Boolean(order.vessel_voyage)) && (
+                        <div>
+                          <span className="text-slate-400">{lang.fields.vessel}:</span>{' '}
+                          {order.vessel_voyage || '-'}
+                        </div>
+                      )}
                       <div className="col-span-2"><span className="text-slate-400">{lang.fields.paymentTerms}:</span> {order.payment_terms}</div>
                       <div className="col-span-2"><span className="text-slate-400">{lang.fields.deliveryTime}:</span> {order.delivery_time}</div>
                     </div>

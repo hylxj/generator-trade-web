@@ -57,7 +57,7 @@ export const CONTRACT_TEMPLATES: ContractTemplateMeta[] = [
         },
         {
           title: 'Article 4. Payment Terms & Collection Security',
-          body: `4.1 Payment Terms: ${order.payment_terms || '30% T/T advance deposit within 5 banking days after contract effectiveness; 70% T/T balance payable after factory inspection documentation and prior to shipment'}. Payment is deemed completed only upon Seller's actual receipt of full, unrestricted, irrevocable funds.\n4.2 Production commences ONLY after Seller receives the advance deposit AND Buyer completes final written confirmation of all technical specs, drawings, nameplates, and packing requirements.\n4.3 Anti-Fraud Bank Account Clause: All payments shall ONLY be remitted to Seller's official corporate bank account designated in this Contract (${company?.bank_beneficiary || ''} / ${company?.bank_name || ''} / A/C: ${company?.bank_account || ''} / SWIFT: ${company?.bank_swift || ''}). Any change of bank account requires a formal written notice stamped with Seller's official company seal and verified by phone.\n4.4 Payments made to any personal account or third-party account requested via informal email or messaging apps without Seller's sealed written authorization shall NOT discharge Buyer's payment obligation.\n4.5 All remitting and intermediary bank charges outside China shall be borne by Buyer so that Seller receives the full net contract amount.\n4.6 Late payment incurs liquidated damages at 0.05% per day of the overdue amount (capped at 10%). Seller reserves the right to suspend production, shipment, or document release. If overdue exceeds 30 calendar days or Buyer repudiates payment, Seller may terminate the affected order and claim documented production, procurement, storage, and disposal losses.\n4.7 Buyer shall not unilaterally deduct or set off undisputed due payments on account of quality, after-sales, or other order disputes.`,
+          body: `4.1 Payment Terms: ${order.payment_terms || '50% T/T advance deposit within 5 banking days after contract effectiveness; 50% T/T balance payable after factory inspection documentation and prior to shipment'}. Payment is deemed completed only upon Seller's actual receipt of full, unrestricted, irrevocable funds.\n4.2 Production commences ONLY after Seller receives the advance deposit AND Buyer completes final written confirmation of all technical specs, drawings, nameplates, and packing requirements.\n4.3 Anti-Fraud Bank Account Clause: All payments shall ONLY be remitted to Seller's official corporate bank account designated in this Contract (${company?.bank_beneficiary || ''} / ${company?.bank_name || ''} / A/C: ${company?.bank_account || ''} / SWIFT: ${company?.bank_swift || ''}). Any change of bank account requires a formal written notice stamped with Seller's official company seal and verified by phone.\n4.4 Payments made to any personal account or third-party account requested via informal email or messaging apps without Seller's sealed written authorization shall NOT discharge Buyer's payment obligation.\n4.5 All remitting and intermediary bank charges outside China shall be borne by Buyer so that Seller receives the full net contract amount.\n4.6 Late payment incurs liquidated damages at 0.05% per day of the overdue amount (capped at 10%). Seller reserves the right to suspend production, shipment, or document release. If overdue exceeds 30 calendar days or Buyer repudiates payment, Seller may terminate the affected order and claim documented production, procurement, storage, and disposal losses.\n4.7 Buyer shall not unilaterally deduct or set off undisputed due payments on account of quality, after-sales, or other order disputes.`,
         },
         {
           title: 'Article 5. Production, Delivery Schedule & Shipment',
@@ -145,7 +145,7 @@ export const CONTRACT_TEMPLATES: ContractTemplateMeta[] = [
         },
         {
           title: '第四条 付款方式及收款保障',
-          body: `4.1 付款方式：${order.payment_terms || '电汇（T/T）：合同生效后5个银行工作日内支付30%预付款；完成生产并提供出厂检验资料后、装运/交货前支付剩余70%尾款'}。卖方实际收到足额、可自由支配且未被撤回的款项后，视为付款完成。\n4.2 卖方在收到预付款且买方完成全部技术参数、图纸、铭牌及包装要求的最终书面确认后开始安排生产；因买方延迟导致交期延误的，交货期限相应顺延。\n4.3 防诈骗收款账户条款：所有款项仅应汇入卖方在本合同中指定的对公账户（户名：${company?.bank_beneficiary || '—'}；开户行：${company?.bank_name || '—'}；账号：${company?.bank_account || '—'}；SWIFT：${company?.bank_swift || '—'}）。卖方变更收款账户须出具加盖公司公章的书面通知，并经已知电话二次核实。\n4.4 任何人员通过个人账户、社交软件或非正式邮件要求变更收款账户的，买方不得凭此付款；未经卖方盖章书面授权向个人或第三方账户付款的，不视为买方已履行付款义务。\n4.5 中国境外汇出行、中间行等银行手续费由买方承担，买方应确保卖方实际足额到账。\n4.6 买方逾期付款的，自到期次日起按逾期金额每日万分之五支付逾期违约金（累计以10%为限），卖方并有权暂停生产、发货或交单。逾期超过30个日历日或明确拒付的，卖方有权解除受影响订单并索赔已发生的生产、采购、仓储及处置损失。\n4.7 买方不得以质量、售后或其他订单争议为由，擅自扣减或抵销本合同项下无争议且已到期的货款。`,
+          body: `4.1 付款方式：${order.payment_terms || '电汇（T/T）：合同生效后5个银行工作日内支付50%预付款；完成生产并提供出厂检验资料后、装运/交货前支付剩余50%尾款'}。卖方实际收到足额、可自由支配且未被撤回的款项后，视为付款完成。\n4.2 卖方在收到预付款且买方完成全部技术参数、图纸、铭牌及包装要求的最终书面确认后开始安排生产；因买方延迟导致交期延误的，交货期限相应顺延。\n4.3 防诈骗收款账户条款：所有款项仅应汇入卖方在本合同中指定的对公账户（户名：${company?.bank_beneficiary || '—'}；开户行：${company?.bank_name || '—'}；账号：${company?.bank_account || '—'}；SWIFT：${company?.bank_swift || '—'}）。卖方变更收款账户须出具加盖公司公章的书面通知，并经已知电话二次核实。\n4.4 任何人员通过个人账户、社交软件或非正式邮件要求变更收款账户的，买方不得凭此付款；未经卖方盖章书面授权向个人或第三方账户付款的，不视为买方已履行付款义务。\n4.5 中国境外汇出行、中间行等银行手续费由买方承担，买方应确保卖方实际足额到账。\n4.6 买方逾期付款的，自到期次日起按逾期金额每日万分之五支付逾期违约金（累计以10%为限），卖方并有权暂停生产、发货或交单。逾期超过30个日历日或明确拒付的，卖方有权解除受影响订单并索赔已发生的生产、采购、仓储及处置损失。\n4.7 买方不得以质量、售后或其他订单争议为由，擅自扣减或抵销本合同项下无争议且已到期的货款。`,
         },
         {
           title: '第五条 生产安排、交货期限及装运',
@@ -223,7 +223,7 @@ export const CONTRACT_TEMPLATES: ContractTemplateMeta[] = [
       },
       {
         title: 'Article 3. Payment Terms',
-        body: `Payment: ${order.payment_terms || '30% T/T deposit in advance, 70% T/T balance before shipment'}. All bank charges outside China shall be borne by Buyer.`,
+        body: `Payment: ${order.payment_terms || '50% T/T deposit in advance, 50% T/T balance before shipment'}. All bank charges outside China shall be borne by Buyer.`,
       },
       {
         title: 'Article 4. Factory Load Bank Test & Inspection',
@@ -297,7 +297,7 @@ export const CONTRACT_TEMPLATES: ContractTemplateMeta[] = [
       },
       {
         title: '第 3 条 付款方式 / Payment Terms',
-        body: `付款条件：${order.payment_terms || '30% T/T 预付定金，70% 发货前付清'}。境外银行手续费由买方承担。\nAll bank charges outside China shall be for Buyer's account.`,
+        body: `付款条件：${order.payment_terms || '50% T/T 预付定金，50% 发货前付清'}。境外银行手续费由买方承担。\nAll bank charges outside China shall be for Buyer's account.`,
       },
       {
         title: '第 4 条 出厂满载测试 / Inspection & Load Test',
