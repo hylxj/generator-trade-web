@@ -159,7 +159,7 @@ def render_inline(text: str) -> str:
     return text
 
 
-def md_to_html(md_text: str, flow_svg: str) -> tuple[str, str]:
+def md_to_html(md_text: str, flow_svg: str, base_dir: Path | None = None) -> tuple[str, str]:
     lines = md_text.splitlines()
     title = ""
     out = []
@@ -183,6 +183,18 @@ def md_to_html(md_text: str, flow_svg: str) -> tuple[str, str]:
                 i += 1
             i += 1
             out.append(flow_svg)
+            continue
+        # Standalone Markdown image: ![caption](./images/xxx.png)
+        img_m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", stripped)
+        if img_m:
+            alt_text = img_m.group(1).strip()
+            rel_src = img_m.group(2).strip()
+            img_path = (base_dir / rel_src).resolve() if base_dir else Path(rel_src).resolve()
+            if img_path.exists():
+                src_uri = img_path.as_uri()
+                cap_html = f'<figcaption>{html.escape(alt_text)}</figcaption>' if alt_text else ''
+                out.append(f'<figure class="shot-fig"><img src="{src_uri}" alt="{html.escape(alt_text)}"/>{cap_html}</figure>')
+            i += 1
             continue
         if stripped.startswith("# ") and not title:
             title = stripped[2:].strip()
@@ -233,7 +245,9 @@ def md_to_html(md_text: str, flow_svg: str) -> tuple[str, str]:
             out.append(f'<div class="tbl-wrap"><table><thead><tr>{thead}</tr></thead><tbody>{"".join(tbody_rows)}</tbody></table></div>')
             continue
         if re.match(r"^(\s*)([-*]|\d+\.)\s+", line):
-            is_ordered = bool(re.match(r"^\d+\.\s+", stripped))
+            om = re.match(r"^(\d+)\.\s+", stripped)
+            is_ordered = bool(om)
+            start_attr = f' start="{om.group(1)}"' if (om and om.group(1) != "1") else ""
             tag = "ol" if is_ordered else "ul"
             items_html = []
             while i < n and re.match(r"^(\s*)([-*]|\d+\.)\s+", lines[i]):
@@ -249,7 +263,7 @@ def md_to_html(md_text: str, flow_svg: str) -> tuple[str, str]:
                     i += 1
                 sub_html = f'<ul class="sub-list">{"".join(sub_items)}</ul>' if sub_items else ""
                 items_html.append(f"<li>{content}{sub_html}</li>")
-            out.append(f'<{tag} class="doc-list">{"".join(items_html)}</{tag}>')
+            out.append(f'<{tag} class="doc-list"{start_attr}>{"".join(items_html)}</{tag}>')
             continue
 
         out.append(f"<p>{render_inline(stripped)}</p>")
@@ -355,6 +369,33 @@ def build_html_doc(title: str, subtitle: str, badge: str, accent: str, accent_da
   tbody tr:nth-child(even) {{ background: #f8fafc; }}
   tr {{ break-inside: avoid; }}
   .flow-wrap {{ margin: 10px 0 14px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; break-inside: avoid; }}
+  .shot-fig {{
+    margin: 7px 0 10px;
+    padding: 6px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    break-inside: avoid;
+    page-break-inside: avoid;
+    text-align: center;
+  }}
+  .shot-fig img {{
+    width: 100%;
+    height: auto;
+    max-height: 108mm;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
+    border-radius: 5px;
+    border: 1px solid #e2e8f0;
+  }}
+  .shot-fig figcaption {{
+    margin-top: 5px;
+    font-size: 8.5pt;
+    color: #475569;
+    font-weight: 600;
+  }}
 </style>
 </head>
 <body>
@@ -410,6 +451,14 @@ def main():
     payload_items = []
     tar_buf = io.BytesIO()
 
+    # Sync local images mirror for Markdown preview in D:\素材\产品文档\images\
+    src_img_dir = MANUALS_DIR / "images"
+    if src_img_dir.exists():
+        dst_img_dir = LOCAL_EXPORT_DIR / "images"
+        dst_img_dir.mkdir(parents=True, exist_ok=True)
+        for img_file in src_img_dir.glob("*.png"):
+            shutil.copy2(img_file, dst_img_dir / img_file.name)
+
     with tempfile.TemporaryDirectory() as tmp_dir, tarfile.open(fileobj=tar_buf, mode="w", format=tarfile.PAX_FORMAT) as tf:
         tmp = Path(tmp_dir)
         for cfg in MANUALS:
@@ -419,7 +468,7 @@ def main():
                 raise FileNotFoundError(f"找不到手册源文件：{md_src}")
 
             md_text = md_src.read_text(encoding="utf-8")
-            title, body_html = md_to_html(md_text, cfg["svg"])
+            title, body_html = md_to_html(md_text, cfg["svg"], base_dir=MANUALS_DIR)
             html_doc = build_html_doc(title, cfg["subtitle"], cfg["badge"], cfg["accent"], cfg["accent_dark"], body_html, date_str)
             html_file = tmp / f"{cfg['stored_prefix']}.html"
             html_file.write_text(html_doc, encoding="utf-8")
