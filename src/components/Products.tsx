@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw, FileText, Eye } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw, FileText, Eye, SlidersHorizontal } from 'lucide-react';
 import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
 import { LibraryImagePickerModal } from './LibraryImagePickerModal';
+import { EnclosurePriceModal } from './EnclosurePriceModal';
 import { AutoTextarea } from './AutoTextarea';
 import type { Product } from '../types';
 
@@ -128,6 +129,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [powerTier, setPowerTier] = useState('all');
   const [visibleLimit, setVisibleLimit] = useState(18);
   const [libImgPickerOpen, setLibImgPickerOpen] = useState(false);
+  const [enclosureModalOpen, setEnclosureModalOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<Product | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [liveFx, setLiveFx] = useState<{ rate: number; source: string; fallback?: boolean } | null>(null);
@@ -222,9 +224,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
 
   useEffect(() => {
     load();
-    if (isAdmin) {
-      api.getFxRate('USD', false).then((r) => setLiveFx(r)).catch(() => {});
-    }
+    api.getFxRate('USD', false).then((r) => setLiveFx(r)).catch(() => {});
   }, [isAdmin]);
 
   const handleRepriceAll = async () => {
@@ -302,25 +302,35 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
           <h1 className="text-2xl font-bold text-slate-900">发电机机型与选配件库</h1>
           <p className="text-sm text-slate-500 mt-1">统一维护功率、发动机/电球配置、HS 编码、报关要素及单台尺寸重量（报价/装箱单自动带出）</p>
         </div>
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={handlePublishSite}
-              disabled={publishing}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
-            >
-              {publishing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
-              {publishing ? '正在同步到官网...' : `一键发布到独立站 (${siteStatus?.published_count ?? list.filter((x) => x.publish_to_site !== 0).length})`}
-            </button>
-            <button
-              onClick={() => openModal(EMPTY_PRODUCT)}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              新增机型 / 选配件
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEnclosureModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3.5 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100 cursor-pointer"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            静音箱 / 拖车价格表
+          </button>
+          {isAdmin && (
+            <>
+              <button
+                onClick={handlePublishSite}
+                disabled={publishing}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+              >
+                {publishing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
+                {publishing ? '正在同步到官网...' : `一键发布到独立站 (${siteStatus?.published_count ?? list.filter((x) => x.publish_to_site !== 0).length})`}
+              </button>
+              <button
+                onClick={() => openModal(EMPTY_PRODUCT)}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                新增机型 / 选配件
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {(siteStatus || publishMsg) && (
@@ -1133,6 +1143,15 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         title="从共享素材库为当前机型挑选实拍图"
         onSelectDataUrl={(dataUrl) => setEditing((prev) => ({ ...prev, image_url: dataUrl }))}
         onClose={() => setLibImgPickerOpen(false)}
+      />
+
+      <EnclosurePriceModal
+        open={enclosureModalOpen}
+        onClose={() => setEnclosureModalOpen(false)}
+        isAdmin={isAdmin}
+        currency="USD"
+        fxRate={liveFx?.rate || 6.70}
+        markupPct={Number(markupInput) || 18}
       />
     </div>
   );

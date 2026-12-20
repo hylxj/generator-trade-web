@@ -272,6 +272,7 @@ export function seedInitialData() {
   ensureColumn('orders', 'owner_id', 'INTEGER NOT NULL DEFAULT 1');
 
   ensureColumn('order_items', 'cost_cny', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'config_json', "TEXT NOT NULL DEFAULT ''");
 
   ensureColumn('products', 'cost_cny', 'REAL NOT NULL DEFAULT 0');
   ensureColumn('products', 'rebate_rate', 'REAL NOT NULL DEFAULT 13');

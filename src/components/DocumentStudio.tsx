@@ -23,11 +23,27 @@ import {
   Image as ImageIcon,
   Building2,
   Zap,
+  Volume2,
+  Truck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { api, resolveAssetUrl } from '../api';
 import { DOC_THEMES, getDocTheme } from '../data/themes';
 import { DOC_LANGUAGES, getDocLang, numberToEnglishWords } from '../data/docI18n';
 import { CONTRACT_TEMPLATES, getContractTemplate, parseCustomClauses, type ContractClause } from '../data/contractTemplates';
+import {
+  ENCLOSURE_TIERS,
+  THICKNESS_OPTIONS,
+  CANOPY_STYLE_OPTIONS,
+  applyEnclosureToSpecs,
+  calcEnclosurePricing,
+  getAvailableStyles,
+  getAvailableThicknesses,
+  parseItemEnclosureConfig,
+  type CanopyStyle,
+  type CanopyThickness,
+  type EnclosureType,
+} from '../data/enclosurePricing';
 import { buildOutreachTemplate, evaluateContainer, exportOrderToExcel, parseInquiryText } from '../utils/tradeTools';
 import { OrderExtrasPanel } from './OrderExtrasPanel';
 import { ContractAnnexes } from './ContractAnnexes';
@@ -35,7 +51,8 @@ import { ProductPickerModal } from './ProductPickerModal';
 import { LibraryImagePickerModal } from './LibraryImagePickerModal';
 import { AutoTextarea } from './AutoTextarea';
 import { CustomerPickerModal } from './CustomerPickerModal';
-import type { CompanyProfile, Customer, Order, OrderItem, OrderStatus, Product } from '../types';
+import { EnclosurePriceModal } from './EnclosurePriceModal';
+import type { CompanyProfile, Customer, ItemEnclosureConfig, Order, OrderItem, OrderStatus, Product } from '../types';
 
 type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
 
@@ -130,6 +147,30 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const [prodPickerOpen, setProdPickerOpen] = useState(false);
   const [custPickerOpen, setCustPickerOpen] = useState(false);
   const [itemImgPickerIdx, setItemImgPickerIdx] = useState<number | null>(null);
+  const [enclosureModalOpen, setEnclosureModalOpen] = useState(false);
+  const [liveFxRate, setLiveFxRate] = useState<number>(6.70);
+
+  useEffect(() => {
+    const cur = String(order.currency || 'USD').toUpperCase();
+    if (cur === 'CNY') {
+      setLiveFxRate(1);
+      return;
+    }
+    api
+      .getFxRate(cur, false)
+      .then((res) => {
+        if (res && res.rate > 0) setLiveFxRate(res.rate);
+      })
+      .catch(() => {});
+  }, [order.currency]);
+
+  const effectiveFxRate = useMemo(() => {
+    const cur = String(order.currency || 'USD').toUpperCase();
+    if (cur === 'CNY') return 1;
+    const ordRate = Number(order.exchange_rate || 0);
+    if (ordRate > 0 && ordRate !== 7.25) return ordRate;
+    return liveFxRate > 0 ? liveFxRate : 6.70;
+  }, [order.currency, order.exchange_rate, liveFxRate]);
 
   const addedCounts = useMemo(() => {
     const map: Record<number, number> = {};
@@ -184,6 +225,9 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
         gw_unit: p.gross_weight,
         cost_cny: p.cost_cny || 0,
       };
+      preItem.config_json = JSON.stringify(
+        parseItemEnclosureConfig(preItem, p, effectiveFxRate, p.markup_pct ?? 18)
+      );
       setOrder({ ...makeEmptyOrder(), items: [preItem], total_amount: p.unit_price });
     } else {
       setOrder(makeEmptyOrder());
@@ -318,6 +362,9 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
         gw_unit: p.gross_weight,
         cost_cny: p.cost_cny || 0,
       };
+      newItem.config_json = JSON.stringify(
+        parseItemEnclosureConfig(newItem, p, effectiveFxRate, p.markup_pct ?? 18)
+      );
       return { ...prev, items: [...curItems, newItem] };
     });
   };
@@ -353,7 +400,54 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     const next = items.map((it, i) => {
       if (i !== idx) return it;
       const merged = { ...it, ...patch };
+      // If user manually edits unit_price / cost_cny / cbm_unit while enclosure config exists, sync base snapshot
+      if (merged.config_json && (patch.unit_price !== undefined || patch.cost_cny !== undefined || patch.cbm_unit !== undefined)) {
+        try {
+          const cfg = JSON.parse(merged.config_json) as ItemEnclosureConfig;
+          if (patch.unit_price !== undefined) {
+            cfg.base_unit_price = Math.max(0, Number((Number(patch.unit_price) - Number(cfg.addon_unit_price || 0)).toFixed(2)));
+          }
+          if (patch.cost_cny !== undefined) {
+            cfg.base_cost_cny = Math.max(0, Number((Number(patch.cost_cny) - Number(cfg.addon_cost_cny || 0)).toFixed(2)));
+          }
+          if (patch.cbm_unit !== undefined && cfg.enclosure === 'open' && !cfg.trailer) {
+            cfg.base_cbm_unit = Number(patch.cbm_unit) || 0;
+          }
+          merged.config_json = JSON.stringify(cfg);
+        } catch {
+          // ignore
+        }
+      }
       merged.amount = Number((Number(merged.quantity || 0) * Number(merged.unit_price || 0)).toFixed(2));
+      return merged;
+    });
+    setOrder({ ...order, items: next });
+  };
+
+  const handleChangeItemEnclosure = (idx: number, patch: Partial<ItemEnclosureConfig>) => {
+    const next = items.map((it, i) => {
+      if (i !== idx) return it;
+      const prod = products.find((p) => p.id === it.product_id) || null;
+      const curCfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? 18);
+      const res = calcEnclosurePricing(
+        { ...curCfg, ...patch },
+        { currency: order.currency, fxRate: effectiveFxRate, markupPct: curCfg.markup_pct || prod?.markup_pct || 18 },
+        curCfg.enclosure
+      );
+      const nextUnitPrice = Number((res.config.base_unit_price + res.addonUnitPrice).toFixed(2));
+      const qty = Number(it.quantity || 1);
+      const merged: OrderItem = {
+        ...it,
+        unit_price: nextUnitPrice,
+        amount: Number((qty * nextUnitPrice).toFixed(2)),
+        cbm_unit: res.suggestedCbm > 0 ? res.suggestedCbm : it.cbm_unit,
+        packing_type: res.packingType,
+        specs: applyEnclosureToSpecs(it.specs, res.specLineEn),
+        config_json: JSON.stringify(res.config),
+      };
+      if (isAdmin) {
+        merged.cost_cny = Number((res.config.base_cost_cny + res.addonCostCny).toFixed(2));
+      }
       return merged;
     });
     setOrder({ ...order, items: next });
@@ -899,14 +993,23 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
 
             {/* 3. Generator Items */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900">3. 发电机与选配件明细</h3>
-                <button
-                  onClick={handleAddBlankItem}
-                  className="text-xs text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> 手动加一行
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setEnclosureModalOpen(true)}
+                    className="text-xs text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer font-medium"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" /> 静音箱 / 拖车价格表
+                  </button>
+                  <button
+                    onClick={handleAddBlankItem}
+                    className="text-xs text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> 手动加一行
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -981,6 +1084,175 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
+
+                    {/* Dynamic Silent Canopy & Mobile Trailer Configurator */}
+                    {(() => {
+                      const prod = products.find((p) => p.id === it.product_id) || null;
+                      const cfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? 18);
+                      const calc = calcEnclosurePricing(cfg, {
+                        currency: order.currency,
+                        fxRate: effectiveFxRate,
+                        markupPct: cfg.markup_pct || prod?.markup_pct || 18,
+                      });
+                      const availThicknesses = getAvailableThicknesses(calc.tier);
+                      const availStyles = getAvailableStyles(calc.tier, calc.config.thickness);
+                      const hasAddon = calc.config.enclosure !== 'open' || calc.config.trailer;
+
+                      return (
+                        <div className={`rounded-lg border p-2.5 space-y-2 text-xs transition ${hasAddon ? 'border-amber-300 bg-amber-50/45' : 'border-slate-200 bg-white'}`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-bold text-slate-700 mr-0.5">箱体/拖车选配:</span>
+                              <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-slate-100/80">
+                                {(
+                                  [
+                                    { id: 'open', label: '开架(默认)' },
+                                    { id: 'rainproof', label: '防雨罩' },
+                                    { id: 'silent', label: '静音箱' },
+                                  ] as { id: EnclosureType; label: string }[]
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => handleChangeItemEnclosure(idx, { enclosure: opt.id })}
+                                    className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition ${
+                                      calc.config.enclosure === opt.id
+                                        ? opt.id === 'silent'
+                                          ? 'bg-amber-600 text-white shadow-xs'
+                                          : opt.id === 'rainproof'
+                                          ? 'bg-sky-600 text-white shadow-xs'
+                                          : 'bg-white text-slate-900 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <label
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer select-none transition ${
+                                  calc.config.trailer
+                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-800'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={calc.config.trailer}
+                                  onChange={(e) => handleChangeItemEnclosure(idx, { trailer: e.target.checked })}
+                                  className="accent-indigo-600"
+                                />
+                                <Truck className="w-3 h-3" />
+                                加配移动拖车
+                              </label>
+                            </div>
+
+                            <div className="inline-flex items-center gap-1">
+                              <span className="text-[10px] text-slate-400">匹配档位:</span>
+                              <select
+                                value={calc.config.power_tier}
+                                onChange={(e) => handleChangeItemEnclosure(idx, { power_tier: e.target.value })}
+                                className="border border-slate-200 rounded px-1.5 py-0.5 text-[11px] bg-white text-slate-700 font-medium cursor-pointer"
+                              >
+                                {ENCLOSURE_TIERS.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          {calc.config.enclosure === 'silent' && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-200/70">
+                              <div className="inline-flex items-center gap-1">
+                                <Volume2 className="w-3.5 h-3.5 text-amber-600" />
+                                <span className="text-[11px] text-slate-600 font-medium">板厚:</span>
+                                <div className="inline-flex gap-1">
+                                  {THICKNESS_OPTIONS.map((th) => {
+                                    const supported = availThicknesses.includes(th.value);
+                                    const active = calc.config.thickness === th.value;
+                                    return (
+                                      <button
+                                        key={th.value}
+                                        type="button"
+                                        disabled={!supported}
+                                        onClick={() => handleChangeItemEnclosure(idx, { thickness: th.value as CanopyThickness })}
+                                        title={supported ? `选择 ${th.value}mm 钢板` : `${calc.tier.label} 暂不支持 ${th.value}mm`}
+                                        className={`px-2 py-0.5 rounded border text-[11px] font-medium transition ${
+                                          active
+                                            ? 'border-amber-600 bg-amber-600 text-white'
+                                            : supported
+                                            ? 'border-slate-200 bg-white text-slate-700 hover:border-amber-400 cursor-pointer'
+                                            : 'border-slate-100 bg-slate-100 text-slate-300 line-through cursor-not-allowed'
+                                        }`}
+                                      >
+                                        {th.value}mm{th.value === '1.5' && supported ? '★' : ''}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="inline-flex items-center gap-1">
+                                <span className="text-[11px] text-slate-600 font-medium">样式:</span>
+                                <select
+                                  value={calc.config.canopy_style}
+                                  onChange={(e) => handleChangeItemEnclosure(idx, { canopy_style: e.target.value as CanopyStyle })}
+                                  className="border border-slate-200 rounded px-2 py-0.5 text-[11px] bg-white text-slate-800 cursor-pointer"
+                                >
+                                  {CANOPY_STYLE_OPTIONS.filter((s) => availStyles.includes(s.value)).map((s) => (
+                                    <option key={s.value} value={s.value}>
+                                      {s.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {calc.canopyDimMm && (
+                                <span className="text-[10px] text-slate-500 font-mono">
+                                  尺寸 {calc.canopyDimMm}mm · 油箱 {calc.fuelTankL}L · {calc.suggestedCbm} CBM
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {calc.config.enclosure === 'rainproof' && calc.tier.trailer.rainproofCtrlBoxCny > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-sky-200/70">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={calc.config.rainproof_ctrl_box}
+                                  onChange={(e) => handleChangeItemEnclosure(idx, { rainproof_ctrl_box: e.target.checked })}
+                                  className="accent-sky-600"
+                                />
+                                防雨罩另加独立控制箱
+                                {isAdmin && (
+                                  <span className="text-[10px] text-amber-700 font-medium">
+                                    (+¥{calc.tier.trailer.rainproofCtrlBoxCny})
+                                  </span>
+                                )}
+                              </label>
+                            </div>
+                          )}
+
+                          {hasAddon && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/60 text-[11px]">
+                              <span className="font-medium text-amber-900">
+                                已选：{calc.summaryCn}
+                                {calc.noteCn ? <span className="text-[10px] text-amber-700 ml-1.5">（{calc.noteCn}）</span> : null}
+                              </span>
+                              <span className="font-semibold text-emerald-700 shrink-0">
+                                {isAdmin
+                                  ? `选配底价 +¥${calc.addonCostCny.toLocaleString()} → 已加卖价 +${order.currency} ${calc.addonUnitPrice.toLocaleString()}`
+                                  : `选配已自动加价 +${order.currency} ${calc.addonUnitPrice.toLocaleString()}`}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div>
                       <span className="block text-[10px] text-slate-400 mb-0.5">技术规格（功率 / 发动机 / 电球 / 电压频率）</span>
                       <AutoTextarea
@@ -1788,6 +2060,16 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
           }
         }}
         onClose={() => setItemImgPickerIdx(null)}
+      />
+
+      {/* Silent Canopy & Trailer Price Reference Table Modal */}
+      <EnclosurePriceModal
+        open={enclosureModalOpen}
+        onClose={() => setEnclosureModalOpen(false)}
+        isAdmin={isAdmin}
+        currency={order.currency}
+        fxRate={effectiveFxRate}
+        markupPct={18}
       />
     </div>
   );

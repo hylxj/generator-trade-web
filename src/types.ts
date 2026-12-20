@@ -91,6 +91,23 @@ export interface Product {
   fx_rate_used?: number;
 }
 
+export interface ItemEnclosureConfig {
+  power_tier: string;
+  enclosure: 'open' | 'rainproof' | 'silent';
+  thickness: '1' | '1.2' | '1.5' | '2';
+  canopy_style: 'standard' | 'forklift' | 'export';
+  trailer: boolean;
+  rainproof_ctrl_box: boolean;
+  base_unit_price: number;
+  base_cost_cny: number;
+  base_cbm_unit: number;
+  base_packing_type: string;
+  addon_cost_cny: number;
+  addon_unit_price: number;
+  fx_rate_used: number;
+  markup_pct: number;
+}
+
 export interface OrderItem {
   id?: number;
   order_id?: number;
@@ -112,6 +129,7 @@ export interface OrderItem {
   nw_unit: number;
   gw_unit: number;
   cost_cny?: number;
+  config_json?: string;
 }
 
 export type OrderStatus = 'draft' | 'quoted' | 'pi_confirmed' | 'in_production' | 'shipped' | 'completed';

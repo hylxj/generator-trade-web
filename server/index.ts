@@ -644,12 +644,31 @@ function generateDocNo(): string {
   return `${prefix}${String(seq).padStart(3, '0')}`;
 }
 
+function sanitizeConfigJson(raw: any, includeCost: boolean): string {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) return '';
+  if (includeCost) return s;
+  try {
+    const obj = JSON.parse(s);
+    if (obj && typeof obj === 'object') {
+      const { base_cost_cny: _bc, addon_cost_cny: _ac, markup_pct: _mp, ...safe } = obj;
+      return JSON.stringify(safe);
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 function getOrderWithItems(id: number, includeCost = true) {
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as any;
   if (!order) return null;
   const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY sort_order ASC, id ASC').all(id) as any[];
   if (!includeCost) {
-    const safeItems = items.map(({ cost_cny: _c, ...rest }) => rest);
+    const safeItems = items.map(({ cost_cny: _c, config_json, ...rest }) => ({
+      ...rest,
+      config_json: sanitizeConfigJson(config_json, false),
+    }));
     const { domestic_cost_cny: _d, ...safeOrder } = order;
     return { ...safeOrder, items: safeItems };
   }
@@ -661,8 +680,8 @@ function saveOrderItems(orderId: number, items: any[], allowCost = true) {
   const stmt = db.prepare(`
     INSERT INTO order_items (
       order_id, product_id, sku, name_en, name_cn, specs, hs_code, customs_elements, image_url,
-      quantity, unit, unit_price, amount, packing_type, packages, cbm_unit, nw_unit, gw_unit, cost_cny, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      quantity, unit, unit_price, amount, packing_type, packages, cbm_unit, nw_unit, gw_unit, cost_cny, config_json, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   (items || []).forEach((it, idx) => {
     const qty = Number(it.quantity || 0);
@@ -688,6 +707,7 @@ function saveOrderItems(orderId: number, items: any[], allowCost = true) {
       Number(it.nw_unit || 0),
       Number(it.gw_unit || 0),
       allowCost ? Number(it.cost_cny || 0) : 0,
+      sanitizeConfigJson(it.config_json, allowCost),
       idx + 1
     );
   });
