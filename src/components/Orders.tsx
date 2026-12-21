@@ -127,8 +127,21 @@ export const Orders: React.FC<Props> = ({ isAdmin, onNewOrder, onOpenDocs }) => 
                 return (
                   <tr key={o.id} className="hover:bg-slate-50/80">
                     <td className="px-4 py-3.5">
-                      <div className="font-mono font-semibold text-slate-900">{o.doc_no}</div>
-                      <div className="text-xs text-slate-400 mt-0.5">{(o.created_at || '').slice(0, 10)} · {o.incoterm}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-semibold text-slate-900">{o.doc_no}</span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            o.incoterm === 'EXW'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : o.incoterm === 'CIF'
+                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                              : 'bg-blue-50 text-blue-700 border border-blue-200'
+                          }`}
+                        >
+                          {o.incoterm || 'EXW'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-400 mt-0.5">{(o.created_at || '').slice(0, 10)}</div>
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="font-medium text-slate-900">{o.buyer_company || '未填写买方'}</div>

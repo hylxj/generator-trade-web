@@ -97,9 +97,9 @@ function makeEmptyOrder(): Order {
     buyer_country: '',
     buyer_tax_id: '',
     status: 'quoted',
-    incoterm: 'FOB',
+    incoterm: 'EXW',
     currency: 'USD',
-    port_of_loading: 'Shanghai, China',
+    port_of_loading: 'China Factory (Ex Works)',
     port_of_discharge: '',
     transport_mode: 'By Sea',
     payment_terms: '50% T/T deposit in advance, 50% balance before shipment',
@@ -209,6 +209,38 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     const prev = (order.notes || '').trim();
     const cleaned = prev.replace(/Confirmed Technical Baseline:[^\n]*/g, '').trim();
     setOrder({ ...order, notes: cleaned ? `${line}\n${cleaned}` : line });
+  };
+
+  const handleChangeIncoterm = (nextTerm: string) => {
+    const term = nextTerm.toUpperCase();
+    setOrder((prev) => {
+      const curPort = (prev.port_of_loading || '').trim();
+      const isFactoryText = !curPort || /factory|ex\s*works|工厂/i.test(curPort);
+      const isDefaultPort = /shanghai|qingdao/i.test(curPort);
+
+      if (term === 'EXW') {
+        return {
+          ...prev,
+          incoterm: 'EXW',
+          port_of_loading: !curPort || isDefaultPort ? 'China Factory (Ex Works)' : curPort,
+          freight_cost: 0,
+          insurance_cost: 0,
+        };
+      }
+      if (term === 'FOB') {
+        return {
+          ...prev,
+          incoterm: 'FOB',
+          port_of_loading: isFactoryText ? 'Shanghai, China' : curPort,
+          insurance_cost: 0,
+        };
+      }
+      return {
+        ...prev,
+        incoterm: term,
+        port_of_loading: isFactoryText ? 'Shanghai, China' : curPort,
+      };
+    });
   };
 
   useEffect(() => {
@@ -941,20 +973,100 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
 
             {/* 2. Trade & Shipping Terms */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
-              <h3 className="text-sm font-bold text-slate-900">2. 贸易条款、物流与收款追踪</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">2. 出货方式（EXW / FOB / CIF）、物流与收款</h3>
+                <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <span>其他条款:</span>
+                  <select
+                    value={['EXW', 'FOB', 'CIF'].includes(order.incoterm) ? '' : order.incoterm}
+                    onChange={(e) => {
+                      if (e.target.value) handleChangeIncoterm(e.target.value);
+                    }}
+                    className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 cursor-pointer"
+                  >
+                    <option value="">CFR / DDP...</option>
+                    <option value="CFR">CFR（成本加运费）</option>
+                    <option value="DDP">DDP（完税后交货）</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Primary 3-mode Shipping Terms Switcher (EXW default hook -> FOB -> CIF) */}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  {
+                    id: 'EXW',
+                    title: 'EXW 工厂出厂价',
+                    badge: '默认 · 低价吸引',
+                    desc: '纯裸机/箱体出厂价，不含运费港杂；客户认可后再谈后续运费',
+                    activeCls: 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/30',
+                    titleCls: 'text-emerald-900',
+                    badgeCls: 'bg-emerald-600 text-white',
+                  },
+                  {
+                    id: 'FOB',
+                    title: 'FOB 中国港口离岸',
+                    badge: '含港杂 · 可退税',
+                    desc: '送至中国港口报关装船，客户自付海运（享 13% 出口退税）',
+                    activeCls: 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-500/30',
+                    titleCls: 'text-blue-900',
+                    badgeCls: 'bg-blue-600 text-white',
+                  },
+                  {
+                    id: 'CIF',
+                    title: 'CIF 目的港含运保',
+                    badge: '含海运+保险',
+                    desc: '一口价含海运费及保险运抵客户目的港（享 13% 出口退税）',
+                    activeCls: 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/30',
+                    titleCls: 'text-indigo-900',
+                    badgeCls: 'bg-indigo-600 text-white',
+                  },
+                ].map((m) => {
+                  const active = order.incoterm === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleChangeIncoterm(m.id)}
+                      className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                        active ? m.activeCls : 'border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className={`text-xs font-bold ${active ? m.titleCls : 'text-slate-800'}`}>{m.title}</span>
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded font-semibold ${
+                            active ? m.badgeCls : 'bg-slate-200/80 text-slate-600'
+                          }`}
+                        >
+                          {m.badge}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1 leading-snug">{m.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {order.incoterm === 'EXW' && (
+                <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-900 leading-relaxed">
+                  <b>EXW 低价钩子模式：</b>当前仅报工厂出厂价（海运费与保险已自动归零，报价单不展示多余运费行）。等客户认可产品价格后，点击上方 <b>FOB</b> 或 <b>CIF</b> 即可无缝追加港杂/海运费与保险！
+                </div>
+              )}
+
               <div className="grid grid-cols-3 gap-2.5 text-sm">
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-0.5">贸易条款</label>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">当前出货条款</label>
                   <select
                     value={order.incoterm}
-                    onChange={(e) => setOrder({ ...order, incoterm: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                    onChange={(e) => handleChangeIncoterm(e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white font-semibold"
                   >
-                    <option value="FOB">FOB</option>
-                    <option value="CIF">CIF</option>
-                    <option value="CFR">CFR</option>
-                    <option value="EXW">EXW</option>
-                    <option value="DDP">DDP</option>
+                    <option value="EXW">EXW（工厂出厂价 · 默认）</option>
+                    <option value="FOB">FOB（中国港口离岸）</option>
+                    <option value="CIF">CIF（含海运+保险到港）</option>
+                    <option value="CFR">CFR（含海运不含保险）</option>
+                    <option value="DDP">DDP（双清包税到门）</option>
                   </select>
                 </div>
                 <div>
@@ -979,22 +1091,33 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     <option value="By Sea">By Sea 海运</option>
                     <option value="By Air">By Air 空运</option>
                     <option value="By Rail">By Rail 铁路</option>
+                    <option value="Buyer Pickup">Buyer Pickup 买方自提</option>
                   </select>
                 </div>
                 <div className="col-span-3 sm:col-span-1">
-                  <label className="block text-[11px] text-slate-500 mb-0.5">起运港</label>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">
+                    {order.incoterm === 'EXW' ? '出厂提货地 (Factory)' : '起运港 (Port of Loading)'}
+                  </label>
                   <input
                     value={order.port_of_loading}
                     onChange={(e) => setOrder({ ...order, port_of_loading: e.target.value })}
+                    placeholder={order.incoterm === 'EXW' ? 'China Factory (Ex Works)' : 'Shanghai / Qingdao, China'}
                     className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
                   />
                 </div>
                 <div className="col-span-3 sm:col-span-2">
-                  <label className="block text-[11px] text-slate-500 mb-0.5">目的港</label>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">
+                    目的港{order.incoterm === 'EXW' ? '（EXW 可留空，谈运费时再填）' : order.incoterm === 'CIF' || order.incoterm === 'CFR' ? '（CIF/CFR 必填）' : '（可选）'}
+                  </label>
                   <input
                     value={order.port_of_discharge}
                     onChange={(e) => setOrder({ ...order, port_of_discharge: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                    placeholder={order.incoterm === 'EXW' ? '谈好价格后再向客户要目的港' : '如 Lagos, Nigeria / Mombasa, Kenya'}
+                    className={`w-full border rounded-lg px-2.5 py-1.5 ${
+                      (order.incoterm === 'CIF' || order.incoterm === 'CFR') && !order.port_of_discharge
+                        ? 'border-indigo-300 bg-indigo-50/40'
+                        : 'border-slate-200'
+                    }`}
                   />
                 </div>
                 <div className="col-span-3">
@@ -1035,24 +1158,30 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] text-slate-500 mb-0.5">海运费</label>
-                  <input
-                    type="number"
-                    value={order.freight_cost}
-                    onChange={(e) => setOrder({ ...order, freight_cost: Number(e.target.value) })}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-slate-500 mb-0.5">保险费</label>
-                  <input
-                    type="number"
-                    value={order.insurance_cost}
-                    onChange={(e) => setOrder({ ...order, insurance_cost: Number(e.target.value) })}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
-                  />
-                </div>
+                {order.incoterm !== 'EXW' && (
+                  <div>
+                    <label className="block text-[11px] text-blue-700 font-medium mb-0.5">
+                      {order.incoterm === 'FOB' ? `FOB 国内港杂/拖车/报关 (${order.currency})` : `海运费 / 国际运费 (${order.currency})`}
+                    </label>
+                    <input
+                      type="number"
+                      value={order.freight_cost}
+                      onChange={(e) => setOrder({ ...order, freight_cost: Number(e.target.value) })}
+                      className="w-full border border-blue-200 bg-blue-50/30 rounded-lg px-2.5 py-1.5"
+                    />
+                  </div>
+                )}
+                {(order.incoterm === 'CIF' || order.incoterm === 'DDP') && (
+                  <div>
+                    <label className="block text-[11px] text-indigo-700 font-medium mb-0.5">海运保险费 ({order.currency})</label>
+                    <input
+                      type="number"
+                      value={order.insurance_cost}
+                      onChange={(e) => setOrder({ ...order, insurance_cost: Number(e.target.value) })}
+                      className="w-full border border-indigo-200 bg-indigo-50/30 rounded-lg px-2.5 py-1.5"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-0.5">折扣 (-)</label>
                   <input
@@ -1832,10 +1961,38 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     </div>
 
                     <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
-                      <div><span className="text-slate-400">{lang.fields.incoterm}:</span> <b>{order.incoterm}</b></div>
+                      <div>
+                        <span className="text-slate-400">{lang.fields.incoterm}:</span>{' '}
+                        <b>
+                          {order.incoterm === 'EXW'
+                            ? 'EXW (Ex Works)'
+                            : order.incoterm === 'FOB'
+                            ? 'FOB (Free On Board)'
+                            : order.incoterm === 'CIF'
+                            ? 'CIF (Cost, Insurance & Freight)'
+                            : order.incoterm}
+                        </b>
+                      </div>
                       <div><span className="text-slate-400">{lang.fields.currency}:</span> <b>{order.currency}</b></div>
-                      <div><span className="text-slate-400">{lang.fields.portLoading}:</span> {order.port_of_loading}</div>
-                      <div><span className="text-slate-400">{lang.fields.portDischarge}:</span> {order.port_of_discharge || '-'}</div>
+                      <div>
+                        <span className="text-slate-400">
+                          {order.incoterm === 'EXW'
+                            ? order.doc_lang === 'zh'
+                              ? '出厂提货地'
+                              : 'Place of Delivery'
+                            : lang.fields.portLoading}
+                          :
+                        </span>{' '}
+                        {order.port_of_loading || (order.incoterm === 'EXW' ? 'China Factory' : '-')}
+                      </div>
+                      {order.incoterm !== 'EXW' || order.port_of_discharge ? (
+                        <div><span className="text-slate-400">{lang.fields.portDischarge}:</span> {order.port_of_discharge || '-'}</div>
+                      ) : (
+                        <div>
+                          <span className="text-slate-400">{order.doc_lang === 'zh' ? '运费说明' : 'Shipping'}:</span>{' '}
+                          {order.doc_lang === 'zh' ? '出厂自提（FOB/CIF 另计）' : 'Ex Works (FOB/CIF Optional)'}
+                        </div>
+                      )}
                       <div><span className="text-slate-400">{lang.fields.transport}:</span> {order.transport_mode}</div>
                       <div>
                         <span className="text-slate-400">{activeDoc === 'quotation' ? lang.fields.validity : lang.fields.blNo}:</span>{' '}
@@ -2012,6 +2169,13 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                           <span className="font-bold" style={{ color: theme.textAccent }}>{lang.fields.amountInWords}: </span>
                           <span className="font-mono font-semibold">{numberToEnglishWords(totals.grandTotal, order.currency)}</span>
                         </div>
+                        {activeDoc === 'quotation' && order.incoterm === 'EXW' && (
+                          <div className="text-[10px] text-slate-500 leading-relaxed">
+                            {order.doc_lang === 'zh'
+                              ? '注：本报价为 EXW 工厂出厂价（不含国内拖车、出口报关及国际海运保险）。确认配置后，提供目的港即可为您核算 FOB / CIF 运费。'
+                              : 'Note: Prices are quoted on EXW China Factory basis (excluding inland trucking, export customs & ocean freight/insurance). FOB or CIF shipping costs can be quoted promptly once your destination port is confirmed.'}
+                          </div>
+                        )}
                         {order.shipping_marks && (
                           <div className="text-[11px] text-slate-600">
                             <span className="font-semibold">{lang.fields.shippingMarks}: </span>
@@ -2027,7 +2191,14 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                         </div>
                         {Number(order.freight_cost) > 0 && (
                           <div className="flex justify-between">
-                            <span className="text-slate-500">{lang.fields.freight}:</span>
+                            <span className="text-slate-500">
+                              {order.incoterm === 'FOB'
+                                ? order.doc_lang === 'zh'
+                                  ? '国内拖车及港杂报关费 (FOB)'
+                                  : 'Inland & Port Charges (FOB)'
+                                : lang.fields.freight}
+                              :
+                            </span>
                             <span>{fmtMoney(order.freight_cost)}</span>
                           </div>
                         )}
@@ -2047,7 +2218,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                           className="flex justify-between pt-2 mt-1 border-t-2 text-sm font-extrabold"
                           style={{ borderColor: theme.primary, color: theme.textAccent }}
                         >
-                          <span>{lang.fields.grandTotal}:</span>
+                          <span>{lang.fields.grandTotal} ({order.incoterm}):</span>
                           <span>{fmtMoney(totals.grandTotal)}</span>
                         </div>
                       </div>

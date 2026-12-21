@@ -98,7 +98,15 @@ export function buildOutreachTemplate(
     .join('\n');
 
   const totalStr = `${order.currency} ${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-  const port = order.incoterm === 'FOB' ? order.port_of_loading : order.port_of_discharge || order.port_of_loading;
+  const isExw = String(order.incoterm || '').toUpperCase() === 'EXW';
+  const port = isExw
+    ? order.port_of_loading || 'China Factory'
+    : order.incoterm === 'FOB'
+    ? order.port_of_loading || 'China Port'
+    : order.port_of_discharge || order.port_of_loading || 'Destination Port';
+  const exwFollowupEn = isExw
+    ? '\n🚢 Note: Above prices are EXW China Factory. If the pricing works for you, please share your nearest seaport and we will immediately calculate the FOB or CIF shipping cost for you!'
+    : '';
 
   if (type === 'whatsapp_quote') {
     return `Hi ${buyerName}, greetings from ${sellerName}! 👋
@@ -106,10 +114,10 @@ export function buildOutreachTemplate(
 Thank you for your inquiry. Here is our quick quotation (${order.incoterm} ${port}):
 ${itemLines || '(Generator sets as discussed)'}
 
-💰 Total: ${totalStr}
+💰 Total (${order.incoterm}): ${totalStr}
 ⏱ Delivery: ${order.delivery_time}
 💳 Payment: ${order.payment_terms}
-🛡 Warranty: 12 months / 1000 running hours (100% factory load-bank test before shipment)
+🛡 Warranty: 12 months / 1000 running hours (100% factory load-bank test before shipment)${exwFollowupEn}
 
 I have prepared the detailed PDF Quotation & Technical Specs. Shall I send it to your email (${order.buyer_email || 'your email'}) as well?`;
   }
@@ -151,7 +159,11 @@ ${itemLines || '(Please refer to the attached PDF quotation)'}
 - Delivery Time: ${order.delivery_time}
 - Payment Terms: ${order.payment_terms}
 - Quotation Validity: ${order.validity_days} days
-- Quality Assurance: All units undergo 100% ISO 8528 load-bank testing (0% to 110%) with test report and video provided prior to shipment.
+- Quality Assurance: All units undergo 100% ISO 8528 load-bank testing (0% to 110%) with test report and video provided prior to shipment.${
+    isExw
+      ? '\n- Shipping Options: Above prices are EXW China Factory (lowest factory-direct rate). Once you confirm the models & quantities, please let us know your destination seaport if you would also like us to quote FOB or CIF ocean freight.'
+      : ''
+  }
 
 Please review the attached quotation and let us know if you need any adjustment on voltage/frequency, canopy type, or ATS configuration.
 
