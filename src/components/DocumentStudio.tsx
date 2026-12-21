@@ -1546,7 +1546,9 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                                 </select>
                                 {!altCalc.changed && (
                                   <span className="text-[10px] text-slate-400">
-                                    默认标配（可切换其他品牌）
+                                    {defAltId === 'faraday'
+                                      ? '默认配无锡法拉第（客户嫌贵可切「无锡威能」降价，或换其他品牌）'
+                                      : '默认标配（需要其他品牌可下拉切换并按需核价）'}
                                   </span>
                                 )}
                               </div>

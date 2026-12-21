@@ -137,9 +137,9 @@ export const AlternatorPriceModal: React.FC<Props> = ({
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-1">
               <div className="font-bold text-indigo-950">发电机（电球）默认规则与价位层级</div>
               <div className="text-indigo-900/90 leading-relaxed">
-                • <b>无锡威能</b>：国产普通，未特别说明时全部国产机型<b>默认标配</b><br />
-                • <b>无锡法拉第</b>：价格表中<b>康明斯 / 帕金斯默认配置</b>；<b>英格</b>与法拉第价格相近<br />
-                • <b>无锡斯坦福</b>：比法拉第贵约 1 倍；<b>利莱森玛 / 上海马拉松</b>（用的不多）
+                • <b>无锡威能</b>：原厂款（潍坊雷腾）、玉柴、上柴、潍柴<b>默认标配（基准 ¥0）</b><br />
+                • <b>无锡法拉第</b>：<b>康明斯 / 帕金斯默认标配</b>（品质更好）；<b>客户嫌贵时可改配「无锡威能」降价保单</b><br />
+                • <b>其他指定品牌</b>（英格 / 无锡斯坦福 / 利莱森玛 / 上海马拉松）：按单向厂家核价后填入下表或行内临时填差价
               </div>
             </div>
           </div>
