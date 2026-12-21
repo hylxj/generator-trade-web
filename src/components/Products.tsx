@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw, FileText, Eye, SlidersHorizontal } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, X, Zap, Package, Upload, ImageIcon, Globe, ExternalLink, RefreshCw, FileText, Eye, SlidersHorizontal, Cpu } from 'lucide-react';
 import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
 import { LibraryImagePickerModal } from './LibraryImagePickerModal';
 import { EnclosurePriceModal } from './EnclosurePriceModal';
+import { AlternatorPriceModal } from './AlternatorPriceModal';
 import { AutoTextarea } from './AutoTextarea';
+import {
+  ALTERNATOR_BRANDS,
+  ENGINE_BRAND_PRESETS,
+  applyAlternatorToSpecs,
+  detectAlternatorBrandId,
+  extractAlternatorSuffix,
+  formatAlternatorDisplay,
+  getAlternatorBadgeCn,
+  type AlternatorBrandId,
+} from '../data/alternatorConfig';
 import type { Product } from '../types';
 
 const EMPTY_PRODUCT: Partial<Product> = {
@@ -15,7 +26,7 @@ const EMPTY_PRODUCT: Partial<Product> = {
   power_kva: '',
   power_kw: '',
   engine_brand: '',
-  alternator_brand: '',
+  alternator_brand: 'Wuxi Weineng (无锡威能) 100% Copper Brushless',
   voltage_freq: '400/230V, 50Hz',
   unit: 'SET',
   unit_price: 0,
@@ -130,6 +141,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [visibleLimit, setVisibleLimit] = useState(18);
   const [libImgPickerOpen, setLibImgPickerOpen] = useState(false);
   const [enclosureModalOpen, setEnclosureModalOpen] = useState(false);
+  const [altPriceModalOpen, setAltPriceModalOpen] = useState(false);
+  const [altFilter, setAltFilter] = useState<'all' | AlternatorBrandId>('all');
   const [detailItem, setDetailItem] = useState<Product | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [liveFx, setLiveFx] = useState<{ rate: number; source: string; fallback?: boolean } | null>(null);
@@ -137,6 +150,8 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [repricing, setRepricing] = useState(false);
   const [repriceMsg, setRepriceMsg] = useState('');
   const [editing, setEditing] = useState<Partial<Product>>(EMPTY_PRODUCT);
+  const [altBrandId, setAltBrandId] = useState<AlternatorBrandId>('weineng');
+  const [altSuffix, setAltSuffix] = useState('');
   const [kvaInput, setKvaInput] = useState('');
   const [kwInput, setKwInput] = useState('');
   const [dimL, setDimL] = useState('');
@@ -153,13 +168,46 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
 
   const openModal = (item: Partial<Product>) => {
     const parsed = parseDimensions(item.dimension_mm);
-    setEditing(item);
+    const detectedAlt = detectAlternatorBrandId(item);
+    const detectedSuf = extractAlternatorSuffix(item.alternator_brand);
+    const nextItem: Partial<Product> = {
+      ...item,
+      alternator_brand:
+        item.alternator_brand?.trim() ||
+        (item.category === 'Portable Series' ? '100% Copper AVR Alternator' : formatAlternatorDisplay(detectedAlt, detectedSuf)),
+    };
+    setEditing(nextItem);
+    setAltBrandId(detectedAlt);
+    setAltSuffix(detectedSuf);
     setKvaInput(parsePowerNumeric(item.power_kva));
     setKwInput(parsePowerNumeric(item.power_kw));
     setDimL(parsed.l);
     setDimW(parsed.w);
     setDimH(parsed.h);
     setModalOpen(true);
+  };
+
+  const handleSelectAlternatorInModal = (nextBrand: AlternatorBrandId, nextSuf = altSuffix) => {
+    setAltBrandId(nextBrand);
+    setAltSuffix(nextSuf);
+    setEditing((prev) => ({
+      ...prev,
+      alternator_brand: formatAlternatorDisplay(nextBrand, nextSuf),
+      specs: prev.specs ? applyAlternatorToSpecs(prev.specs, nextBrand, nextSuf) : prev.specs,
+    }));
+  };
+
+  const handleApplyEnginePreset = (presetId: string) => {
+    const preset = ENGINE_BRAND_PRESETS.find((x) => x.id === presetId);
+    if (!preset) return;
+    setAltBrandId(preset.default_alternator);
+    setEditing((prev) => ({
+      ...prev,
+      category: preset.category,
+      engine_brand: preset.name_en,
+      alternator_brand: formatAlternatorDisplay(preset.default_alternator, altSuffix),
+      specs: prev.specs ? applyAlternatorToSpecs(prev.specs, preset.default_alternator, altSuffix) : prev.specs,
+    }));
   };
 
   const handleKvaChange = (raw: string) => {
@@ -305,6 +353,14 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setAltPriceModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-50 border border-indigo-300 px-3.5 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+          >
+            <Cpu className="w-4 h-4" />
+            发电机差价表
+          </button>
+          <button
+            type="button"
             onClick={() => setEnclosureModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3.5 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100 cursor-pointer"
           >
@@ -424,7 +480,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
               setSearch(e.target.value);
               load(e.target.value);
             }}
-            placeholder="搜索型号、功率(如50kW/100kVA)、发动机品牌..."
+            placeholder="搜索型号、功率(如50kW/100kVA)、发动机或发电机品牌(威能/法拉第/斯坦福)..."
             className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -482,10 +538,43 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-slate-500 mr-1">默认发电机（电球）：</span>
+        <button
+          type="button"
+          onClick={() => setAltFilter('all')}
+          className={`px-2.5 py-1 rounded-full text-xs cursor-pointer transition ${
+            altFilter === 'all'
+              ? 'bg-indigo-600 text-white font-medium'
+              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          全部电球
+        </button>
+        {ALTERNATOR_BRANDS.map((b) => {
+          const cnt = list.filter((p) => p.category !== 'Portable Series' && detectAlternatorBrandId(p) === b.id).length;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setAltFilter(b.id)}
+              className={`px-2.5 py-1 rounded-full text-xs cursor-pointer transition ${
+                altFilter === b.id
+                  ? 'bg-indigo-600 text-white font-medium'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {b.name_cn}{cnt > 0 ? ` (${cnt})` : ''}
+            </button>
+          );
+        })}
+      </div>
+
       {(() => {
         const filteredList = list
           .filter((p) => activeSeries === 'all' || p.category === activeSeries)
           .filter((p) => powerTier === 'all' || (p.power_tier || 'standard_80') === powerTier)
+          .filter((p) => altFilter === 'all' || (p.category !== 'Portable Series' && detectAlternatorBrandId(p) === altFilter))
           .filter((p) => {
             const rule = POWER_RANGES.find((r) => r.id === powerRange);
             return !rule || rule.match(parseKwNumber(p.power_kw));
@@ -509,6 +598,12 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                   ) : (
                     <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">80%标配</span>
                   )}
+                  <span
+                    className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium"
+                    title={p.alternator_brand || '默认无锡威能'}
+                  >
+                    电球: {getAlternatorBadgeCn(p)}
+                  </span>
                 </div>
                 <div className="text-right shrink-0">
                   <div className="flex items-center justify-end gap-1.5">
@@ -562,7 +657,9 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                 </div>
                 <div className="text-slate-600 truncate" title={p.voltage_freq}>{p.voltage_freq}</div>
                 <div className="text-slate-600 truncate" title={p.engine_brand}>发动机: {p.engine_brand || '-'}</div>
-                <div className="text-slate-600 truncate" title={p.alternator_brand}>电球: {p.alternator_brand || '-'}</div>
+                <div className="text-indigo-700 font-medium truncate" title={p.alternator_brand}>
+                  发电机: {getAlternatorBadgeCn(p)}{extractAlternatorSuffix(p.alternator_brand) ? ` (${extractAlternatorSuffix(p.alternator_brand)})` : ''}
+                </div>
               </div>
 
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
@@ -712,7 +809,11 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                     <div><span className="text-slate-400">功率：</span><strong>{detailItem.power_kw} / {detailItem.power_kva}</strong></div>
                     <div><span className="text-slate-400">电压/频率：</span>{detailItem.voltage_freq}</div>
                     <div className="col-span-2"><span className="text-slate-400">发动机：</span><strong>{detailItem.engine_brand || '-'}</strong></div>
-                    <div className="col-span-2"><span className="text-slate-400">电球配置：</span>{detailItem.alternator_brand || '-'}</div>
+                    <div className="col-span-2">
+                      <span className="text-slate-400">默认发电机（电球）：</span>
+                      <strong className="text-indigo-700">{getAlternatorBadgeCn(detailItem)}</strong>
+                      {detailItem.alternator_brand ? <span className="text-slate-500 ml-1">({detailItem.alternator_brand})</span> : null}
+                    </div>
                     <div><span className="text-slate-400">尺寸(mm)：</span>{detailItem.dimension_mm || '-'}</div>
                     <div><span className="text-slate-400">体积：</span>{detailItem.cbm} CBM</div>
                     <div><span className="text-slate-400">净/毛重：</span>{detailItem.net_weight}/{detailItem.gross_weight} kg</div>
@@ -797,15 +898,31 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                   <label className="block text-xs font-medium text-slate-600 mb-1">分类</label>
                   <select
                     value={editing.category || 'Silent Generator'}
-                    onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setEditing((prev) => ({ ...prev, category: nextCat }));
+                      if (!editing.id && nextCat !== 'Portable Series') {
+                        const autoAlt: AlternatorBrandId =
+                          nextCat === 'Cummins Series' || nextCat === 'Perkins Series'
+                            ? 'faraday'
+                            : nextCat === 'Volvo Series' || nextCat === 'Kubota Series' || nextCat === 'Mitsubishi Series'
+                            ? 'stamford'
+                            : 'weineng';
+                        handleSelectAlternatorInModal(autoAlt, altSuffix);
+                      }
+                    }}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
                   >
-                    <option value="Cummins Series">康明斯系列 (Cummins)</option>
+                    <option value="Cummins Series">康明斯系列 (东风/重庆康明斯)</option>
                     <option value="Perkins Series">帕金斯系列 (Perkins)</option>
-                    <option value="Leiteng Series">潍坊雷腾动力 (Leiteng)</option>
-                    <option value="Yuchai Series">玉柴系列 (Yuchai)</option>
-                    <option value="Shangchai Series">上柴系列 (Shangchai)</option>
-                    <option value="Weichai Series">潍柴系列 (Weichai)</option>
+                    <option value="Shangchai Series">上柴系列 (Shangchai · 国产一线)</option>
+                    <option value="Yuchai Series">玉柴系列 (Yuchai · 国产一线)</option>
+                    <option value="Weichai Series">潍柴系列 (Weichai · 国产一线)</option>
+                    <option value="Leiteng Series">原厂潍坊机 / 雷腾动力</option>
+                    <option value="Volvo Series">沃尔沃遍达 (Volvo Penta · 少用)</option>
+                    <option value="Kubota Series">久保田 (Kubota · 少用)</option>
+                    <option value="Mitsubishi Series">三菱 (Mitsubishi · 少用)</option>
+                    <option value="Yamaha Series">雅马哈 (Yamaha · 少用)</option>
                     <option value="Portable Series">风冷小型一体机 (3-15kW)</option>
                     <option value="Silent Generator">静音型柴油发电机</option>
                     <option value="Open Type">开架式柴油发电机</option>
@@ -918,31 +1035,87 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">发动机品牌及型号</label>
-                  <AutoTextarea
-                    minRows={1}
-                    value={editing.engine_brand || ''}
-                    onChange={(e) => setEditing({ ...editing, engine_brand: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">电球品牌及型号</label>
-                  <AutoTextarea
-                    minRows={1}
-                    value={editing.alternator_brand || ''}
-                    onChange={(e) => setEditing({ ...editing, alternator_brand: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">HS 编码</label>
-                  <input
-                    value={editing.hs_code || ''}
-                    onChange={(e) => setEditing({ ...editing, hs_code: e.target.value })}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"
-                  />
+                <div className="sm:col-span-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                      <Cpu className="w-3.5 h-3.5 text-indigo-600" />
+                      发动机 + 发电机（电球）核心配置
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-indigo-700">快速套用发动机体系：</span>
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          if (e.target.value) handleApplyEnginePreset(e.target.value);
+                          e.target.value = '';
+                        }}
+                        className="border border-indigo-200 rounded-md px-2 py-1 text-xs bg-white text-indigo-900 cursor-pointer"
+                      >
+                        <option value="">-- 选择发动机品牌自动带入默认电球 --</option>
+                        {ENGINE_BRAND_PRESETS.map((ep) => (
+                          <option key={ep.id} value={ep.id}>
+                            [{ep.group}] {ep.name_cn} ({ep.name_en})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">发动机品牌及型号</label>
+                      <AutoTextarea
+                        minRows={1}
+                        placeholder="如 Dongfeng Cummins 4BTA3.9-G2"
+                        value={editing.engine_brand || ''}
+                        onChange={(e) => setEditing({ ...editing, engine_brand: e.target.value })}
+                        className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-indigo-800 mb-1">
+                        默认发电机（电球）品牌 <span className="text-[10px] font-normal text-indigo-500">· 无特别说明默认无锡威能</span>
+                      </label>
+                      <select
+                        value={altBrandId}
+                        onChange={(e) => handleSelectAlternatorInModal(e.target.value as AlternatorBrandId, altSuffix)}
+                        className="w-full border border-indigo-200 rounded-lg px-3 py-2 text-sm bg-white text-slate-900 font-medium"
+                      >
+                        {ALTERNATOR_BRANDS.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name_cn} ({b.name_en}) · {b.tier_tag}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">电球型号后缀（选填，如 PI144E / UCI224D）</label>
+                      <input
+                        value={altSuffix}
+                        onChange={(e) => handleSelectAlternatorInModal(altBrandId, e.target.value)}
+                        placeholder="如 PI144E（可留空）"
+                        className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-slate-500 mb-1">完整电球配置文案（自动生成，可微调）</label>
+                      <AutoTextarea
+                        minRows={1}
+                        value={editing.alternator_brand || ''}
+                        onChange={(e) => setEditing({ ...editing, alternator_brand: e.target.value })}
+                        className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white text-slate-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">HS 编码</label>
+                      <input
+                        value={editing.hs_code || ''}
+                        onChange={(e) => setEditing({ ...editing, hs_code: e.target.value })}
+                        className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono bg-white"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -1148,6 +1321,15 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
       <EnclosurePriceModal
         open={enclosureModalOpen}
         onClose={() => setEnclosureModalOpen(false)}
+        isAdmin={isAdmin}
+        currency="USD"
+        fxRate={liveFx?.rate || 6.70}
+        markupPct={Number(markupInput) || 18}
+      />
+
+      <AlternatorPriceModal
+        open={altPriceModalOpen}
+        onClose={() => setAltPriceModalOpen(false)}
         isAdmin={isAdmin}
         currency="USD"
         fxRate={liveFx?.rate || 6.70}

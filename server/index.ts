@@ -354,6 +354,7 @@ app.get('/api/system/export-json', requireAdmin, (_req, res) => {
     orders: db.prepare('SELECT * FROM orders ORDER BY id ASC').all(),
     order_items: db.prepare('SELECT * FROM order_items ORDER BY id ASC').all(),
     order_payments: db.prepare('SELECT * FROM order_payments ORDER BY id ASC').all(),
+    alternator_pricing: db.prepare('SELECT * FROM alternator_pricing ORDER BY id ASC').all(),
   };
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
   res.setHeader('Content-Disposition', `attachment; filename="gentrade-data-${ts}.json"`);
@@ -532,6 +533,79 @@ app.get('/api/products', (req, res) => {
   res.json(rows);
 });
 
+// Alternator Brand Price-Diff Table (relative to default Wuxi Weineng in CNY; sales sees only converted USD delta)
+app.get('/api/alternators/pricing', async (req, res) => {
+  const admin = isAdmin(req);
+  const currency = String(req.query.currency || 'USD').toUpperCase();
+  let fxRate = 6.71;
+  if (currency === 'CNY') {
+    fxRate = 1;
+  } else {
+    try {
+      const fx = await fetchLiveCnyRate(currency, false);
+      if (fx?.rate > 0) fxRate = fx.rate;
+    } catch {
+      // keep fallback
+    }
+  }
+  const rows = db
+    .prepare('SELECT brand_id, power_tier, delta_cny, notes, updated_at FROM alternator_pricing ORDER BY brand_id, power_tier')
+    .all() as any[];
+
+  const markupMult = 1.18;
+  const mapped = rows.map((r) => {
+    const cny = Number(r.delta_cny || 0);
+    const sell = cny > 0 ? Math.round((currency === 'CNY' ? cny : cny / fxRate) * markupMult) : 0;
+    if (!admin) {
+      return {
+        brand_id: r.brand_id,
+        power_tier: r.power_tier,
+        delta_sell: sell,
+        configured: cny > 0,
+      };
+    }
+    return {
+      brand_id: r.brand_id,
+      power_tier: r.power_tier,
+      delta_cny: cny,
+      delta_sell: sell,
+      configured: cny > 0,
+      notes: r.notes || '',
+      updated_at: r.updated_at || '',
+    };
+  });
+  res.json({ currency, fx_rate: fxRate, items: mapped });
+});
+
+app.put('/api/alternators/pricing', requireAdmin, (req, res) => {
+  const entries = Array.isArray(req.body?.items) ? req.body.items : [];
+  try {
+    db.exec('BEGIN');
+    const stmt = db.prepare(`
+      INSERT INTO alternator_pricing (brand_id, power_tier, delta_cny, notes, updated_at)
+      VALUES (?, ?, ?, ?, datetime('now', 'localtime'))
+      ON CONFLICT(brand_id, power_tier) DO UPDATE SET
+        delta_cny = excluded.delta_cny,
+        notes = excluded.notes,
+        updated_at = datetime('now', 'localtime')
+    `);
+    let count = 0;
+    for (const e of entries) {
+      const bid = String(e.brand_id || '').trim();
+      const tier = String(e.power_tier || '').trim();
+      if (!bid || !tier || bid === 'weineng') continue;
+      const val = Math.max(0, Number(e.delta_cny || 0));
+      stmt.run(bid, tier, val, String(e.notes || ''));
+      count += 1;
+    }
+    db.exec('COMMIT');
+    res.json({ ok: true, saved: count });
+  } catch (err: any) {
+    db.exec('ROLLBACK');
+    res.status(400).json({ error: err?.message || '保存发电机差价失败' });
+  }
+});
+
 // Batch reprice all products using live USD/CNY exchange rate + markup % (Admin only)
 app.post('/api/products/reprice', requireAdmin, async (req, res) => {
   const b = req.body || {};
@@ -651,7 +725,14 @@ function sanitizeConfigJson(raw: any, includeCost: boolean): string {
   try {
     const obj = JSON.parse(s);
     if (obj && typeof obj === 'object') {
-      const { base_cost_cny: _bc, addon_cost_cny: _ac, markup_pct: _mp, ...safe } = obj;
+      const {
+        base_cost_cny: _bc,
+        addon_cost_cny: _ac,
+        alternator_cost_cny: _alc,
+        alternator_manual_delta_cny: _amc,
+        markup_pct: _mp,
+        ...safe
+      } = obj;
       return JSON.stringify(safe);
     }
   } catch {

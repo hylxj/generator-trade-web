@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, X, Plus, Check, Zap, Package, Sparkles } from 'lucide-react';
 import { resolveAssetUrl } from '../api';
+import { getAlternatorBadgeCn } from '../data/alternatorConfig';
 import type { Product } from '../types';
 
 export const PROD_GROUPS: { key: string; label: string; short: string }[] = [
@@ -82,7 +83,7 @@ export const ProductPickerModal: React.FC<Props> = ({
         if (powerRange === 'ge500' && kw < 451) return false;
       }
       if (terms.length) {
-        const hay = `${p.sku} ${p.name_cn} ${p.name_en} ${p.category} ${p.power_kw} ${p.power_kva} ${p.engine_brand} ${p.specs}`.toLowerCase();
+        const hay = `${p.sku} ${p.name_cn} ${p.name_en} ${p.category} ${p.power_kw} ${p.power_kva} ${p.engine_brand} ${p.alternator_brand} ${getAlternatorBadgeCn(p)} ${p.specs}`.toLowerCase();
         if (!terms.every((t) => hay.includes(t))) return false;
       }
       return true;
@@ -250,6 +251,7 @@ export const ProductPickerModal: React.FC<Props> = ({
               <div className="text-xs text-slate-300 truncate">{previewProd.name_en}</div>
               <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
                 <span>发动机：{previewProd.engine_brand || '-'}</span>
+                <span>电球：{getAlternatorBadgeCn(previewProd)}</span>
                 <span>尺寸：{previewProd.dimension_mm || '-'} mm</span>
                 <span>体积：{previewProd.cbm} CBM</span>
                 <span>毛重：{previewProd.gross_weight} kg</span>
@@ -341,7 +343,10 @@ export const ProductPickerModal: React.FC<Props> = ({
                           {p.name_cn || p.name_en}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate" title={p.engine_brand}>
-                          {p.engine_brand || p.category}
+                          机: {p.engine_brand || p.category}
+                        </div>
+                        <div className="text-[10px] text-indigo-700 font-medium truncate" title={p.alternator_brand}>
+                          电球: {getAlternatorBadgeCn(p)}
                         </div>
                       </div>
 

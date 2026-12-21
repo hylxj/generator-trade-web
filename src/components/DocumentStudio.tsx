@@ -26,6 +26,7 @@ import {
   Volume2,
   Truck,
   SlidersHorizontal,
+  Cpu,
 } from 'lucide-react';
 import { api, resolveAssetUrl } from '../api';
 import { DOC_THEMES, getDocTheme } from '../data/themes';
@@ -52,6 +53,15 @@ import { LibraryImagePickerModal } from './LibraryImagePickerModal';
 import { AutoTextarea } from './AutoTextarea';
 import { CustomerPickerModal } from './CustomerPickerModal';
 import { EnclosurePriceModal } from './EnclosurePriceModal';
+import { AlternatorPriceModal } from './AlternatorPriceModal';
+import {
+  ALTERNATOR_BRANDS,
+  applyAlternatorToSpecs,
+  getAlternatorBrand,
+  lookupAlternatorDeltaCny,
+  type AlternatorBrandId,
+  type AlternatorPriceEntry,
+} from '../data/alternatorConfig';
 import type { CompanyProfile, Customer, ItemEnclosureConfig, Order, OrderItem, OrderStatus, Product } from '../types';
 
 type DocTab = 'quotation' | 'pi' | 'sc' | 'ci' | 'pl' | 'customs' | 'auth';
@@ -148,10 +158,22 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const [custPickerOpen, setCustPickerOpen] = useState(false);
   const [itemImgPickerIdx, setItemImgPickerIdx] = useState<number | null>(null);
   const [enclosureModalOpen, setEnclosureModalOpen] = useState(false);
+  const [altPriceModalOpen, setAltPriceModalOpen] = useState(false);
+  const [altPricingRows, setAltPricingRows] = useState<
+    { brand_id: string; power_tier: string; delta_cny?: number; delta_sell: number; configured: boolean }[]
+  >([]);
   const [liveFxRate, setLiveFxRate] = useState<number>(6.70);
+
+  const loadAltPricing = (cur: string) => {
+    api
+      .getAlternatorPricing(cur)
+      .then((res) => setAltPricingRows(res.items || []))
+      .catch(() => {});
+  };
 
   useEffect(() => {
     const cur = String(order.currency || 'USD').toUpperCase();
+    loadAltPricing(cur);
     if (cur === 'CNY') {
       setLiveFxRate(1);
       return;
@@ -396,19 +418,91 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     });
   };
 
+  const computeAlternatorDelta = (
+    cfg: ItemEnclosureConfig,
+    currency: string,
+    fxRate: number,
+    markupPct: number
+  ): {
+    altCostCny: number;
+    altUnitPrice: number;
+    isConfigured: boolean;
+    isManual: boolean;
+    changed: boolean;
+  } => {
+    const defId = (cfg.default_alternator_id || 'weineng') as AlternatorBrandId;
+    const selId = (cfg.alternator_brand_id || defId) as AlternatorBrandId;
+    if (selId === defId) {
+      return { altCostCny: 0, altUnitPrice: 0, isConfigured: true, isManual: false, changed: false };
+    }
+    const cur = String(currency || 'USD').toUpperCase();
+    const mult = 1 + Number(markupPct || 18) / 100;
+    const rate = fxRate > 0 ? fxRate : 6.71;
+
+    if (isAdmin) {
+      const tableEntries: AlternatorPriceEntry[] = altPricingRows.map((r) => ({
+        brand_id: r.brand_id as AlternatorBrandId,
+        power_tier: r.power_tier,
+        delta_cny: Number(r.delta_cny || 0),
+      }));
+      const res = lookupAlternatorDeltaCny({
+        powerTier: cfg.power_tier,
+        defaultBrandId: defId,
+        selectedBrandId: selId,
+        table: tableEntries,
+        manualDeltaCny: Number(cfg.alternator_manual_delta_cny || 0),
+      });
+      const altUnitPrice =
+        res.deltaCny !== 0
+          ? cur === 'CNY'
+            ? Math.round(res.deltaCny * mult)
+            : Math.round((res.deltaCny / rate) * mult)
+          : 0;
+      return {
+        altCostCny: res.deltaCny,
+        altUnitPrice,
+        isConfigured: res.isTableConfigured,
+        isManual: res.isManual,
+        changed: true,
+      };
+    }
+
+    // Sales role: use role-safe delta_sell from server (zero CNY exposed)
+    const getSellVal = (bid: AlternatorBrandId): number | null => {
+      if (bid === 'weineng') return 0;
+      const hit = altPricingRows.find((r) => r.brand_id === bid && r.power_tier === cfg.power_tier);
+      if (!hit || !hit.configured) return null;
+      return Number(hit.delta_sell || 0);
+    };
+    const selSell = getSellVal(selId);
+    const defSell = getSellVal(defId);
+    if (selSell === null || defSell === null) {
+      return { altCostCny: 0, altUnitPrice: 0, isConfigured: false, isManual: false, changed: true };
+    }
+    return {
+      altCostCny: 0,
+      altUnitPrice: Math.round(selSell - defSell),
+      isConfigured: true,
+      isManual: false,
+      changed: true,
+    };
+  };
+
   const updateItem = (idx: number, patch: Partial<OrderItem>) => {
     const next = items.map((it, i) => {
       if (i !== idx) return it;
       const merged = { ...it, ...patch };
-      // If user manually edits unit_price / cost_cny / cbm_unit while enclosure config exists, sync base snapshot
+      // If user manually edits unit_price / cost_cny / cbm_unit while config exists, sync base snapshot cleanly
       if (merged.config_json && (patch.unit_price !== undefined || patch.cost_cny !== undefined || patch.cbm_unit !== undefined)) {
         try {
           const cfg = JSON.parse(merged.config_json) as ItemEnclosureConfig;
           if (patch.unit_price !== undefined) {
-            cfg.base_unit_price = Math.max(0, Number((Number(patch.unit_price) - Number(cfg.addon_unit_price || 0)).toFixed(2)));
+            const totalAddons = Number(cfg.addon_unit_price || 0) + Number(cfg.alternator_unit_price || 0);
+            cfg.base_unit_price = Math.max(0, Number((Number(patch.unit_price) - totalAddons).toFixed(2)));
           }
           if (patch.cost_cny !== undefined) {
-            cfg.base_cost_cny = Math.max(0, Number((Number(patch.cost_cny) - Number(cfg.addon_cost_cny || 0)).toFixed(2)));
+            const totalCostAddons = Number(cfg.addon_cost_cny || 0) + Number(cfg.alternator_cost_cny || 0);
+            cfg.base_cost_cny = Math.max(0, Number((Number(patch.cost_cny) - totalCostAddons).toFixed(2)));
           }
           if (patch.cbm_unit !== undefined && cfg.enclosure === 'open' && !cfg.trailer) {
             cfg.base_cbm_unit = Number(patch.cbm_unit) || 0;
@@ -429,24 +523,50 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
       if (i !== idx) return it;
       const prod = products.find((p) => p.id === it.product_id) || null;
       const curCfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? 18);
+      const mergedPatch: Partial<ItemEnclosureConfig> = { ...patch };
+      // Clear manual override when switching to a different alternator brand
+      if (patch.alternator_brand_id && patch.alternator_brand_id !== curCfg.alternator_brand_id && patch.alternator_manual_delta_cny === undefined) {
+        mergedPatch.alternator_manual_delta_cny = 0;
+      }
+      const markupPct = curCfg.markup_pct || prod?.markup_pct || 18;
       const res = calcEnclosurePricing(
-        { ...curCfg, ...patch },
-        { currency: order.currency, fxRate: effectiveFxRate, markupPct: curCfg.markup_pct || prod?.markup_pct || 18 },
+        { ...curCfg, ...mergedPatch },
+        { currency: order.currency, fxRate: effectiveFxRate, markupPct },
         curCfg.enclosure
       );
-      const nextUnitPrice = Number((res.config.base_unit_price + res.addonUnitPrice).toFixed(2));
+      const altCalc = computeAlternatorDelta(res.config, order.currency, effectiveFxRate, markupPct);
+      const finalCfg: ItemEnclosureConfig = {
+        ...res.config,
+        alternator_cost_cny: altCalc.altCostCny,
+        alternator_unit_price: altCalc.altUnitPrice,
+      };
+      const nextUnitPrice = Math.max(
+        0,
+        Number((finalCfg.base_unit_price + res.addonUnitPrice + altCalc.altUnitPrice).toFixed(2))
+      );
       const qty = Number(it.quantity || 1);
+      let nextSpecs = applyEnclosureToSpecs(it.specs, res.specLineEn);
+      if (patch.alternator_brand_id !== undefined && prod?.category !== 'Portable Series') {
+        nextSpecs = applyAlternatorToSpecs(
+          nextSpecs,
+          (finalCfg.alternator_brand_id || 'weineng') as AlternatorBrandId,
+          finalCfg.alternator_suffix || ''
+        );
+      }
       const merged: OrderItem = {
         ...it,
         unit_price: nextUnitPrice,
         amount: Number((qty * nextUnitPrice).toFixed(2)),
         cbm_unit: res.suggestedCbm > 0 ? res.suggestedCbm : it.cbm_unit,
         packing_type: res.packingType,
-        specs: applyEnclosureToSpecs(it.specs, res.specLineEn),
-        config_json: JSON.stringify(res.config),
+        specs: nextSpecs,
+        config_json: JSON.stringify(finalCfg),
       };
       if (isAdmin) {
-        merged.cost_cny = Number((res.config.base_cost_cny + res.addonCostCny).toFixed(2));
+        merged.cost_cny = Math.max(
+          0,
+          Number((finalCfg.base_cost_cny + res.addonCostCny + altCalc.altCostCny).toFixed(2))
+        );
       }
       return merged;
     });
@@ -995,7 +1115,14 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900">3. 发电机与选配件明细</h3>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAltPriceModalOpen(true)}
+                    className="text-xs text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer font-medium"
+                  >
+                    <Cpu className="w-3.5 h-3.5" /> 发电机差价表
+                  </button>
                   <button
                     type="button"
                     onClick={() => setEnclosureModalOpen(true)}
@@ -1097,9 +1224,19 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                       const availThicknesses = getAvailableThicknesses(calc.tier);
                       const availStyles = getAvailableStyles(calc.tier, calc.config.thickness);
                       const hasAddon = calc.config.enclosure !== 'open' || calc.config.trailer;
+                      const isPortable = prod?.category === 'Portable Series';
+                      const defAltId = (calc.config.default_alternator_id || 'weineng') as AlternatorBrandId;
+                      const selAltId = (calc.config.alternator_brand_id || defAltId) as AlternatorBrandId;
+                      const altCalc = computeAlternatorDelta(
+                        calc.config,
+                        order.currency,
+                        effectiveFxRate,
+                        calc.config.markup_pct || prod?.markup_pct || 18
+                      );
+                      const hasAnyChange = hasAddon || altCalc.changed;
 
                       return (
-                        <div className={`rounded-lg border p-2.5 space-y-2 text-xs transition ${hasAddon ? 'border-amber-300 bg-amber-50/45' : 'border-slate-200 bg-white'}`}>
+                        <div className={`rounded-lg border p-2.5 space-y-2 text-xs transition ${hasAnyChange ? 'border-amber-300 bg-amber-50/45' : 'border-slate-200 bg-white'}`}>
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[11px] font-bold text-slate-700 mr-0.5">箱体/拖车选配:</span>
@@ -1245,9 +1382,92 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                               </span>
                               <span className="font-semibold text-emerald-700 shrink-0">
                                 {isAdmin
-                                  ? `选配底价 +¥${calc.addonCostCny.toLocaleString()} → 已加卖价 +${order.currency} ${calc.addonUnitPrice.toLocaleString()}`
-                                  : `选配已自动加价 +${order.currency} ${calc.addonUnitPrice.toLocaleString()}`}
+                                  ? `箱体/拖车底价 +¥${calc.addonCostCny.toLocaleString()} → 已加卖价 +${order.currency} ${calc.addonUnitPrice.toLocaleString()}`
+                                  : `箱体/拖车已自动加价 +${order.currency} ${calc.addonUnitPrice.toLocaleString()}`}
                               </span>
+                            </div>
+                          )}
+
+                          {/* Alternator / Generator Head Brand Selector */}
+                          {!isPortable && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-bold text-indigo-800 inline-flex items-center gap-1">
+                                  <Cpu className="w-3 h-3 text-indigo-600" />
+                                  发电机(电球):
+                                </span>
+                                <select
+                                  value={selAltId}
+                                  onChange={(e) =>
+                                    handleChangeItemEnclosure(idx, {
+                                      alternator_brand_id: e.target.value as AlternatorBrandId,
+                                    })
+                                  }
+                                  className={`border rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer bg-white ${
+                                    altCalc.changed
+                                      ? 'border-indigo-400 text-indigo-900'
+                                      : 'border-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  {ALTERNATOR_BRANDS.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      {b.name_cn} ({b.name_en}){b.id === defAltId ? ' · 默认标配' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                {!altCalc.changed && (
+                                  <span className="text-[10px] text-slate-400">
+                                    默认标配（可切换其他品牌）
+                                  </span>
+                                )}
+                              </div>
+
+                              {altCalc.changed && (
+                                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                  {altCalc.isConfigured && !altCalc.isManual ? (
+                                    <span className="font-semibold text-indigo-700">
+                                      {isAdmin
+                                        ? `电球差价 ${altCalc.altCostCny >= 0 ? '+' : ''}¥${altCalc.altCostCny.toLocaleString()} → ${altCalc.altUnitPrice >= 0 ? '+' : ''}${order.currency} ${altCalc.altUnitPrice.toLocaleString()}`
+                                        : `电球升级 ${altCalc.altUnitPrice >= 0 ? '+' : ''}${order.currency} ${altCalc.altUnitPrice.toLocaleString()}`}
+                                    </span>
+                                  ) : isAdmin ? (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-[10px] text-amber-700 font-medium">
+                                        {getAlternatorBrand(selAltId).name_cn}({calc.tier.label}){altCalc.isManual ? '临时差价:' : '差价未填:'}
+                                      </span>
+                                      <input
+                                        type="number"
+                                        step="100"
+                                        placeholder="临时差价 ¥"
+                                        value={calc.config.alternator_manual_delta_cny || ''}
+                                        onChange={(e) =>
+                                          handleChangeItemEnclosure(idx, {
+                                            alternator_manual_delta_cny: Number(e.target.value) || 0,
+                                          })
+                                        }
+                                        className="w-24 border border-amber-300 rounded px-1.5 py-0.5 text-[11px] bg-white font-mono text-slate-900"
+                                        title="相对于当前机型默认电球的含税人民币差价（正数加价/负数减价）"
+                                      />
+                                      {altCalc.isManual && (
+                                        <span className="font-semibold text-indigo-700">
+                                          → {altCalc.altUnitPrice >= 0 ? '+' : ''}{order.currency} {altCalc.altUnitPrice.toLocaleString()}
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => setAltPriceModalOpen(true)}
+                                        className="text-[10px] text-indigo-600 hover:underline font-medium cursor-pointer"
+                                      >
+                                        去填差价表 →
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                      该品牌差价待维护，请询管理员核价
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -2066,6 +2286,17 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
       <EnclosurePriceModal
         open={enclosureModalOpen}
         onClose={() => setEnclosureModalOpen(false)}
+        isAdmin={isAdmin}
+        currency={order.currency}
+        fxRate={effectiveFxRate}
+        markupPct={18}
+      />
+
+      {/* Alternator Brand Price-Diff Table Modal */}
+      <AlternatorPriceModal
+        open={altPriceModalOpen}
+        onClose={() => setAltPriceModalOpen(false)}
+        onSaved={() => loadAltPricing(order.currency || 'USD')}
         isAdmin={isAdmin}
         currency={order.currency}
         fxRate={effectiveFxRate}

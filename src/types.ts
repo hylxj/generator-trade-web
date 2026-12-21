@@ -98,6 +98,13 @@ export interface ItemEnclosureConfig {
   canopy_style: 'standard' | 'forklift' | 'export';
   trailer: boolean;
   rainproof_ctrl_box: boolean;
+  // Alternator / Generator head selection (default Wuxi Weineng; Wuxi Faraday for Cummins & Perkins)
+  default_alternator_id?: string;
+  alternator_brand_id?: string;
+  alternator_suffix?: string;
+  alternator_manual_delta_cny?: number;
+  alternator_cost_cny?: number;
+  alternator_unit_price?: number;
   base_unit_price: number;
   base_cost_cny: number;
   base_cbm_unit: number;

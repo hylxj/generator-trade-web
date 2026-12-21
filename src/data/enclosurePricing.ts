@@ -1,4 +1,5 @@
 import type { ItemEnclosureConfig, OrderItem, Product } from '../types';
+import { detectAlternatorBrandId, extractAlternatorSuffix } from './alternatorConfig';
 
 export type EnclosureType = 'open' | 'rainproof' | 'silent';
 export type CanopyThickness = '1' | '1.2' | '1.5' | '2';
@@ -450,6 +451,12 @@ export function normalizeEnclosureConfig(
     canopy_style: canopyStyle,
     trailer: Boolean(cfg.trailer),
     rainproof_ctrl_box: rainproofCtrlBox,
+    default_alternator_id: cfg.default_alternator_id || 'weineng',
+    alternator_brand_id: cfg.alternator_brand_id || cfg.default_alternator_id || 'weineng',
+    alternator_suffix: cfg.alternator_suffix || '',
+    alternator_manual_delta_cny: Number(cfg.alternator_manual_delta_cny ?? 0),
+    alternator_cost_cny: Number(cfg.alternator_cost_cny ?? 0),
+    alternator_unit_price: Number(cfg.alternator_unit_price ?? 0),
     base_unit_price: Number(cfg.base_unit_price ?? 0),
     base_cost_cny: Number(cfg.base_cost_cny ?? 0),
     base_cbm_unit: Number(cfg.base_cbm_unit ?? 0),
@@ -606,11 +613,27 @@ export function parseItemEnclosureConfig(
   fxRate = 7.25,
   markupPct = 18
 ): ItemEnclosureConfig {
+  const defaultAltId = detectAlternatorBrandId({
+    alternator_brand: product?.alternator_brand,
+    category: product?.category,
+    sku: item.sku || product?.sku,
+    engine_brand: product?.engine_brand,
+    name_cn: item.name_cn || product?.name_cn,
+    name_en: item.name_en || product?.name_en,
+    specs: item.specs || product?.specs,
+  });
+  const altSuffix = extractAlternatorSuffix(product?.alternator_brand || item.specs);
+
   if (item.config_json) {
     try {
       const parsed = JSON.parse(item.config_json);
       if (parsed && typeof parsed === 'object') {
-        return normalizeEnclosureConfig(parsed);
+        return normalizeEnclosureConfig({
+          default_alternator_id: parsed.default_alternator_id || defaultAltId,
+          alternator_brand_id: parsed.alternator_brand_id || parsed.default_alternator_id || defaultAltId,
+          alternator_suffix: parsed.alternator_suffix ?? altSuffix,
+          ...parsed,
+        });
       }
     } catch {
       // ignore malformed JSON
@@ -630,6 +653,12 @@ export function parseItemEnclosureConfig(
     canopy_style: 'standard',
     trailer: false,
     rainproof_ctrl_box: false,
+    default_alternator_id: defaultAltId,
+    alternator_brand_id: defaultAltId,
+    alternator_suffix: altSuffix,
+    alternator_manual_delta_cny: 0,
+    alternator_cost_cny: 0,
+    alternator_unit_price: 0,
     base_unit_price: Number(item.unit_price || 0),
     base_cost_cny: Number(item.cost_cny ?? product?.cost_cny ?? 0),
     base_cbm_unit: Number(item.cbm_unit || product?.cbm || 0),

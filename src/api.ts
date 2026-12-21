@@ -215,4 +215,25 @@ export const api = {
   deleteOrderAttachment: (orderId: number, attId: number) =>
     request<{ ok: boolean }>(`/api/orders/${orderId}/attachments/${attId}`, { method: 'DELETE' }),
   getAttachmentDownloadUrl: (attId: number) => apiUrl(`/api/attachments/${attId}/download?token=${encodeURIComponent(getAuthToken())}`),
+
+  // Alternator brand price-diff matrix (relative to default Wuxi Weineng)
+  getAlternatorPricing: (currency = 'USD') =>
+    request<{
+      currency: string;
+      fx_rate: number;
+      items: {
+        brand_id: string;
+        power_tier: string;
+        delta_cny?: number;
+        delta_sell: number;
+        configured: boolean;
+        notes?: string;
+        updated_at?: string;
+      }[];
+    }>(`/api/alternators/pricing?currency=${encodeURIComponent(currency)}`),
+  saveAlternatorPricing: (items: { brand_id: string; power_tier: string; delta_cny: number; notes?: string }[]) =>
+    request<{ ok: boolean; saved: number }>('/api/alternators/pricing', {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    }),
 };
