@@ -108,9 +108,12 @@ export interface ItemEnclosureConfig {
   base_unit_price: number;
   base_cost_cny: number;
   base_cbm_unit: number;
+  base_nw_unit?: number;
+  base_gw_unit?: number;
   base_packing_type: string;
   addon_cost_cny: number;
   addon_unit_price: number;
+  addon_weight_kg?: number;
   fx_rate_used: number;
   markup_pct: number;
 }

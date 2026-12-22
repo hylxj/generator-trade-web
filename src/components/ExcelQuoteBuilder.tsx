@@ -30,11 +30,13 @@ import {
   getAvailableThicknesses,
   getDefaultThicknessForTier,
   getEnclosureTier,
+  isFullPowerProduct,
   normalizeEnclosureConfig,
   type CanopyStyle,
   type CanopyThickness,
   type EnclosureType,
 } from '../data/enclosurePricing';
+import { EnclosurePriceModal } from './EnclosurePriceModal';
 import {
   ALTERNATOR_BRANDS,
   applyAlternatorToSpecs,
@@ -104,7 +106,7 @@ function cleanKvaDisplay(p: Product): string {
   if (m) return `${m[1]} kVA`;
   const kw = extractNumericKw(p);
   if (kw > 0) {
-    const isFull = p.power_tier === 'prime_100' || /足功率/i.test(`${p.name_cn} ${p.power_kw}`);
+    const isFull = isFullPowerProduct(p);
     const kva = isFull ? Math.round(kw / 0.8) : kw;
     return `${kva} kVA`;
   }
@@ -183,8 +185,10 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
   const [batchThickness, setBatchThickness] = useState<CanopyThickness>('1.5');
   const [batchStyle, setBatchStyle] = useState<CanopyStyle>('standard');
   const [batchTrailer, setBatchTrailer] = useState(false);
+  const [batchRainproofCtrlBox, setBatchRainproofCtrlBox] = useState(false);
   const [batchAlt, setBatchAlt] = useState<'default' | AlternatorBrandId>('default');
   const [batchRemark, setBatchRemark] = useState('');
+  const [enclosureModalOpen, setEnclosureModalOpen] = useState(false);
 
   // Action states
   const [exporting, setExporting] = useState(false);
@@ -255,7 +259,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
       .filter((p) => matchBrandFilter(p, brandFilter))
       .filter((p) => {
         if (powerGradeFilter === 'ALL') return true;
-        const isFull = p.power_tier === 'prime_100' || /足功率/i.test(`${p.name_cn} ${p.power_kw}`);
+        const isFull = isFullPowerProduct(p);
         return powerGradeFilter === 'prime_100' ? isFull : !isFull;
       })
       .filter((p) => {
@@ -281,6 +285,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
         thickness: batchEnclosure === 'silent' ? batchThickness : getDefaultThicknessForTier(tier),
         canopy_style: batchStyle,
         trailer: batchTrailer,
+        rainproof_ctrl_box: batchEnclosure === 'rainproof' ? batchRainproofCtrlBox : false,
       },
       'open'
     );
@@ -293,7 +298,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
       thickness: norm.thickness,
       canopy_style: norm.canopy_style,
       trailer: norm.trailer,
-      rainproof_ctrl_box: false,
+      rainproof_ctrl_box: norm.rainproof_ctrl_box,
       default_alternator_id: defAlt,
       alternator_brand_id: batchAlt === 'default' ? defAlt : batchAlt,
       alternator_manual_delta_cny: 0,
@@ -339,7 +344,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
             thickness: batchThickness,
             canopy_style: batchStyle,
             trailer: batchTrailer,
-            rainproof_ctrl_box: r.rainproof_ctrl_box,
+            rainproof_ctrl_box: batchEnclosure === 'rainproof' ? batchRainproofCtrlBox : r.rainproof_ctrl_box,
           },
           r.enclosure
         );
@@ -349,6 +354,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
           thickness: norm.thickness,
           canopy_style: norm.canopy_style,
           trailer: norm.trailer,
+          rainproof_ctrl_box: norm.rainproof_ctrl_box,
           alternator_brand_id: batchAlt === 'default' ? r.default_alternator_id : batchAlt,
           remarks: batchRemark.trim() ? batchRemark.trim() : r.remarks,
         };
@@ -495,7 +501,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
       const amount = Number((qty * unitPrice).toFixed(2));
       const eng = engineBrandPair(p);
       const altDef = getAlternatorBrand(r.alternator_brand_id);
-      const isFull = p.power_tier === 'prime_100' || /足功率/i.test(`${p.name_cn} ${p.power_kw}`);
+      const isFull = isFullPowerProduct(p);
       const encEnShort =
         r.enclosure === 'open'
           ? r.trailer
@@ -645,12 +651,15 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
 
         const cfg = {
           ...c.encCalc.config,
+          base_nw_unit: Number(p.net_weight || 0),
+          base_gw_unit: Number(p.gross_weight || 0),
           default_alternator_id: c.raw.default_alternator_id,
           alternator_brand_id: c.raw.alternator_brand_id,
           alternator_suffix: altSuffix,
           alternator_manual_delta_cny: c.raw.alternator_manual_delta_cny,
           alternator_cost_cny: c.exportRow.alternator_cost_cny || 0,
         };
+        const addWt = Number(c.encCalc.addonWeightKg || 0);
         return {
           product_id: p.id,
           sku: p.sku,
@@ -667,8 +676,8 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
           packing_type: c.encCalc.packingType,
           packages: c.exportRow.qty,
           cbm_unit: c.encCalc.suggestedCbm || p.cbm || 0,
-          nw_unit: p.net_weight || 0,
-          gw_unit: p.gross_weight || 0,
+          nw_unit: p.net_weight ? Math.round(p.net_weight + addWt) : 0,
+          gw_unit: p.gross_weight ? Math.round(p.gross_weight + addWt) : 0,
           ...(isAdmin ? { cost_cny: c.exportRow.total_cost_cny || p.cost_cny || 0 } : {}),
           config_json: JSON.stringify(cfg),
         };
@@ -717,6 +726,14 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEnclosureModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-medium cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            箱体尺寸与价格表
+          </button>
           <button
             type="button"
             onClick={handleCopyTextQuote}
@@ -856,7 +873,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
             {filteredProducts.map((p) => {
               const checked = checkedIds.has(p.id);
               const inListCount = rows.filter((r) => r.product.id === p.id).length;
-              const isFull = p.power_tier === 'prime_100' || /足功率/i.test(`${p.name_cn} ${p.power_kw}`);
+              const isFull = isFullPowerProduct(p);
               return (
                 <div
                   key={p.id}
@@ -1140,6 +1157,18 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
                 </>
               )}
 
+              {batchEnclosure === 'rainproof' && (
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={batchRainproofCtrlBox}
+                    onChange={(e) => setBatchRainproofCtrlBox(e.target.checked)}
+                    className="accent-sky-600"
+                  />
+                  另加控制箱 (+¥200/300)
+                </label>
+              )}
+
               <label
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer ${
                   batchTrailer ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200 text-slate-700'
@@ -1305,6 +1334,17 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
                               </select>
                             </>
                           )}
+                          {r.enclosure === 'rainproof' && tier.trailer.rainproofCtrlBoxCny > 0 && (
+                            <label className="inline-flex items-center gap-0.5 text-[11px] text-sky-700 cursor-pointer ml-1">
+                              <input
+                                type="checkbox"
+                                checked={r.rainproof_ctrl_box}
+                                onChange={(e) => updateRow(r.uid, { rainproof_ctrl_box: e.target.checked })}
+                                className="accent-sky-600"
+                              />
+                              +控制箱
+                            </label>
+                          )}
                           <label className="inline-flex items-center gap-0.5 text-[11px] text-indigo-700 cursor-pointer ml-1">
                             <input
                               type="checkbox"
@@ -1315,7 +1355,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
                             拖车
                           </label>
                         </div>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                        <div className="flex items-center gap-1 text-[10px] text-slate-400 flex-wrap">
                           <span>档位:</span>
                           <select
                             value={r.power_tier}
@@ -1343,6 +1383,21 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
                             <span className="text-amber-700 ml-1">+¥{c.encCalc.addonCostCny.toLocaleString()}</span>
                           )}
                         </div>
+                        {(c.encCalc.canopyDimMm || c.encCalc.containerWarningCn) && (
+                          <div className="text-[10px] text-slate-500 font-mono leading-tight">
+                            {c.encCalc.canopyDimMm && (
+                              <span>
+                                {c.encCalc.canopyDimMm}mm · {c.encCalc.suggestedCbm}CBM
+                                {c.encCalc.addonWeightKg > 0 ? ` · +${c.encCalc.weightEstimated ? '约' : ''}${c.encCalc.addonWeightKg}kg` : ''}
+                              </span>
+                            )}
+                            {c.encCalc.containerWarningCn && (
+                              <div className="text-rose-600 font-sans font-medium mt-0.5">
+                                ⚠ {c.encCalc.containerWarningCn}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-2 space-y-1">
                         <select
@@ -1687,6 +1742,15 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
           </div>
         )}
       </div>
+
+      <EnclosurePriceModal
+        open={enclosureModalOpen}
+        onClose={() => setEnclosureModalOpen(false)}
+        isAdmin={isAdmin}
+        currency={currency}
+        fxRate={fxRate}
+        markupPct={markupPct}
+      />
     </div>
   );
 }

@@ -525,8 +525,15 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     const next = items.map((it, i) => {
       if (i !== idx) return it;
       const merged = { ...it, ...patch };
-      // If user manually edits unit_price / cost_cny / cbm_unit while config exists, sync base snapshot cleanly
-      if (merged.config_json && (patch.unit_price !== undefined || patch.cost_cny !== undefined || patch.cbm_unit !== undefined)) {
+      // If user manually edits unit_price / cost_cny / cbm_unit / nw_unit / gw_unit while config exists, sync base snapshot cleanly
+      if (
+        merged.config_json &&
+        (patch.unit_price !== undefined ||
+          patch.cost_cny !== undefined ||
+          patch.cbm_unit !== undefined ||
+          patch.nw_unit !== undefined ||
+          patch.gw_unit !== undefined)
+      ) {
         try {
           const cfg = JSON.parse(merged.config_json) as ItemEnclosureConfig;
           if (patch.unit_price !== undefined) {
@@ -539,6 +546,14 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
           }
           if (patch.cbm_unit !== undefined && cfg.enclosure === 'open' && !cfg.trailer) {
             cfg.base_cbm_unit = Number(patch.cbm_unit) || 0;
+          }
+          if (patch.nw_unit !== undefined) {
+            const addonWt = Number(cfg.addon_weight_kg || 0);
+            cfg.base_nw_unit = Math.max(0, Math.round(Number(patch.nw_unit) - addonWt));
+          }
+          if (patch.gw_unit !== undefined) {
+            const addonWt = Number(cfg.addon_weight_kg || 0);
+            cfg.base_gw_unit = Math.max(0, Math.round(Number(patch.gw_unit) - addonWt));
           }
           merged.config_json = JSON.stringify(cfg);
         } catch {
@@ -586,11 +601,26 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
           finalCfg.alternator_suffix || ''
         );
       }
+      const baseNw =
+        finalCfg.base_nw_unit !== undefined
+          ? Number(finalCfg.base_nw_unit)
+          : Number(prod?.net_weight ?? it.nw_unit ?? 0);
+      const baseGw =
+        finalCfg.base_gw_unit !== undefined
+          ? Number(finalCfg.base_gw_unit)
+          : Number(prod?.gross_weight ?? it.gw_unit ?? 0);
+      finalCfg.base_nw_unit = baseNw;
+      finalCfg.base_gw_unit = baseGw;
+      const nextNw = baseNw > 0 ? Math.round(baseNw + res.addonWeightKg) : it.nw_unit;
+      const nextGw = baseGw > 0 ? Math.round(baseGw + res.addonWeightKg) : it.gw_unit;
+
       const merged: OrderItem = {
         ...it,
         unit_price: nextUnitPrice,
         amount: Number((qty * nextUnitPrice).toFixed(2)),
         cbm_unit: res.suggestedCbm > 0 ? res.suggestedCbm : it.cbm_unit,
+        nw_unit: nextNw,
+        gw_unit: nextGw,
         packing_type: res.packingType,
         specs: nextSpecs,
         config_json: JSON.stringify(finalCfg),
@@ -1505,7 +1535,11 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
 
                               {calc.canopyDimMm && (
                                 <span className="text-[10px] text-slate-500 font-mono">
-                                  尺寸 {calc.canopyDimMm}mm · 油箱 {calc.fuelTankL}L · {calc.suggestedCbm} CBM
+                                  整体 {calc.canopyDimMm}mm{calc.canopyDimNetMm && calc.canopyDimNetMm !== calc.canopyDimMm ? ` (净 ${calc.canopyDimNetMm})` : ''}
+                                  {calc.towBarMm ? ` · 拖杆 ${calc.towBarMm}mm(可拆)` : ''}
+                                  {calc.fuelTankL ? ` · 油箱 ${calc.fuelTankL}L` : ''}
+                                  {calc.addonWeightKg > 0 ? ` · 附重 +${calc.weightEstimated ? '约' : ''}${calc.addonWeightKg}kg` : ''}
+                                  {' · '}{calc.suggestedCbm} CBM
                                 </span>
                               )}
                             </div>
@@ -1527,6 +1561,22 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                                   </span>
                                 )}
                               </label>
+                            </div>
+                          )}
+
+                          {hasAddon && calc.config.enclosure !== 'silent' && calc.canopyDimMm && (
+                            <div className="text-[10px] text-slate-500 font-mono pt-1 border-t border-slate-200/70">
+                              整体 {calc.canopyDimMm}mm
+                              {calc.fuelTankL ? ` · 油箱 ${calc.fuelTankL}L` : ''}
+                              {calc.addonWeightKg > 0 ? ` · 附重 +${calc.weightEstimated ? '约' : ''}${calc.addonWeightKg}kg` : ''}
+                              {' · '}{calc.suggestedCbm} CBM
+                            </div>
+                          )}
+
+                          {calc.containerWarningCn && (
+                            <div className="flex items-center gap-1 text-[10px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              <span>装柜提醒：{calc.containerWarningCn}</span>
                             </div>
                           )}
 
