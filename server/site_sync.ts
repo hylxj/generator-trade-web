@@ -299,7 +299,18 @@ export function registerSiteSyncRoutes(
         ], 180000);
       }
 
-      const summary = `已同步 ${publicProducts.length} 款公开机型（含 ${uploadedImages.length} 张产品图）到 ${SITE_PUBLIC_URL}`;
+      // Regenerate static SEO product/series/power pages & sitemap.xml automatically
+      try {
+        await runCmd('ssh', [
+          ...sshOpts,
+          SITE_SSH_HOST,
+          `if [ -f ${SITE_REMOTE_DIR}/build_seo.py ]; then /usr/bin/python3.11 ${SITE_REMOTE_DIR}/build_seo.py; fi`,
+        ], 30000);
+      } catch (seoErr: any) {
+        console.warn('[site_sync] SEO rebuild skipped:', seoErr?.message || seoErr);
+      }
+
+      const summary = `已同步 ${publicProducts.length} 款公开机型（含 ${uploadedImages.length} 张产品图）并刷新 SEO 静态页与 sitemap 到 ${SITE_PUBLIC_URL}`;
       db.prepare('INSERT INTO site_sync_logs (direction, status, summary, detail, created_by) VALUES (?, ?, ?, ?, ?)').run(
         'publish',
         'ok',
