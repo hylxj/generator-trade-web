@@ -7,6 +7,7 @@ import { db, dbPath, uploadsDir } from './db.js';
 import { hashPassword, normalizeRole, parseCookie, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
 import { getKbVisibleCount, registerKbRoutes } from './kb.js';
 import { registerSiteSyncRoutes } from './site_sync.js';
+import { registerExcelQuoteRoutes } from './excel_quote.js';
 
 declare global {
   namespace Express {
@@ -1123,6 +1124,7 @@ app.delete('/api/orders/:id/attachments/:attId', requireSalesOrAdmin, (req, res)
 });
 
 // Unified Portal & Login pages (used when mounted behind Nginx at /, /login, /kb)
+registerExcelQuoteRoutes(app, requireSalesOrAdmin, isAdmin);
 const portalDir = path.resolve(process.cwd(), 'portal');
 app.get('/login', (_req, res) => {
   const f = path.join(portalDir, 'login.html');

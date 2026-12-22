@@ -38,6 +38,7 @@ import {
   CANOPY_STYLE_OPTIONS,
   applyEnclosureToSpecs,
   calcEnclosurePricing,
+  detectPowerTierFromText,
   getAvailableStyles,
   getAvailableThicknesses,
   parseItemEnclosureConfig,
@@ -1414,19 +1415,45 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                               </label>
                             </div>
 
-                            <div className="inline-flex items-center gap-1">
+                            <div className="inline-flex items-center gap-1 flex-wrap">
                               <span className="text-[10px] text-slate-400">匹配档位:</span>
-                              <select
-                                value={calc.config.power_tier}
-                                onChange={(e) => handleChangeItemEnclosure(idx, { power_tier: e.target.value })}
-                                className="border border-slate-200 rounded px-1.5 py-0.5 text-[11px] bg-white text-slate-700 font-medium cursor-pointer"
-                              >
-                                {ENCLOSURE_TIERS.map((t) => (
-                                  <option key={t.id} value={t.id}>
-                                    {t.label}
-                                  </option>
-                                ))}
-                              </select>
+                              {(() => {
+                                const expectedTier = detectPowerTierFromText({
+                                  sku: it.sku || prod?.sku,
+                                  power_kw: prod?.power_kw,
+                                  name_cn: it.name_cn || prod?.name_cn,
+                                  name_en: it.name_en || prod?.name_en,
+                                  power_tier: prod?.power_tier,
+                                });
+                                const isMismatch = Boolean(it.sku || prod?.sku) && expectedTier !== calc.config.power_tier;
+                                return (
+                                  <>
+                                    <select
+                                      value={calc.config.power_tier}
+                                      onChange={(e) => handleChangeItemEnclosure(idx, { power_tier: e.target.value })}
+                                      className={`border rounded px-1.5 py-0.5 text-[11px] bg-white font-medium cursor-pointer ${
+                                        isMismatch ? 'border-red-400 text-red-700 bg-red-50' : 'border-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      {ENCLOSURE_TIERS.map((t) => (
+                                        <option key={t.id} value={t.id}>
+                                          {t.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {isMismatch && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleChangeItemEnclosure(idx, { power_tier: expectedTier })}
+                                        className="px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-700 text-[10px] font-semibold cursor-pointer"
+                                        title="当前静音箱档位与该机型实际功率不一致，点击立即恢复正确档位"
+                                      >
+                                        ⚠ 应为 {ENCLOSURE_TIERS.find((x) => x.id === expectedTier)?.label || expectedTier} · 重置
+                                      </button>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
 

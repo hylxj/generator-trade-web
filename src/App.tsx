@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Settings as SettingsIcon, Zap, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Table2, Settings as SettingsIcon, Zap, LogOut } from 'lucide-react';
 import { api, getAuthToken, setAuthToken, setOnUnauthorized } from './api';
 import type { AuthUser, DashboardData, Product } from './types';
 import { Dashboard } from './components/Dashboard';
@@ -7,10 +7,11 @@ import { Customers } from './components/Customers';
 import { Products } from './components/Products';
 import { Orders } from './components/Orders';
 import { DocumentStudio } from './components/DocumentStudio';
+import { ExcelQuoteBuilder } from './components/ExcelQuoteBuilder';
 import { Settings } from './components/Settings';
 import { Login } from './components/Login';
 
-type NavTab = 'dashboard' | 'customers' | 'products' | 'orders' | 'studio' | 'settings';
+type NavTab = 'dashboard' | 'customers' | 'products' | 'orders' | 'excel_quote' | 'studio' | 'settings';
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -85,6 +86,7 @@ export function App() {
   const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: '工作台总览', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'orders', label: '订单与单证', icon: <FileSpreadsheet className="w-4 h-4" /> },
+    { id: 'excel_quote', label: 'Excel 批量报价', icon: <Table2 className="w-4 h-4" /> },
     { id: 'customers', label: '海外客户 CRM', icon: <Users className="w-4 h-4" /> },
     { id: 'products', label: '发电机机型库', icon: <Cpu className="w-4 h-4" /> },
     { id: 'settings', label: '公司与系统设置', icon: <SettingsIcon className="w-4 h-4" /> },
@@ -186,6 +188,7 @@ export function App() {
           {tab === 'customers' && <Customers />}
           {tab === 'products' && <Products isAdmin={isAdmin} onQuickQuote={openQuickQuote} />}
           {tab === 'orders' && <Orders isAdmin={isAdmin} onNewOrder={openNewOrder} onOpenDocs={openOrderDocs} />}
+          {tab === 'excel_quote' && <ExcelQuoteBuilder isAdmin={isAdmin} onOpenOrder={openOrderDocs} />}
           {tab === 'studio' && (
             <DocumentStudio
               orderId={editingOrderId}
