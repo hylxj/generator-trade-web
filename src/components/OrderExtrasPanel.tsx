@@ -108,9 +108,12 @@ export const OrderExtrasPanel: React.FC<Props> = ({
   const purchaseCny = items.reduce((s, it) => s + Number(it.cost_cny || 0) * Number(it.quantity || 0), 0);
   const revenueCny = grandTotal * rate;
   const rebateCny = isExw ? 0 : (purchaseCny / 1.13) * (rebateRate / 100);
-  const netCostCny = purchaseCny + domesticCost - rebateCny;
+  const netCostNoRebateCny = purchaseCny + domesticCost;
+  const netCostCny = netCostNoRebateCny - rebateCny;
   const profitCny = revenueCny - netCostCny;
   const marginPct = revenueCny > 0 ? (profitCny / revenueCny) * 100 : 0;
+  const profitNoRebateCny = revenueCny - netCostNoRebateCny;
+  const marginNoRebatePct = revenueCny > 0 ? (profitNoRebateCny / revenueCny) * 100 : 0;
 
   const handleToggleCostMode = (mode: 'auto' | 'manual') => {
     const nextBd = { ...feeBreakdown, cost_mode: mode };
@@ -307,7 +310,7 @@ export const OrderExtrasPanel: React.FC<Props> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-amber-50/50 border border-amber-200 rounded-lg p-3">
             <div>
-              <div className="text-[10px] text-slate-500">外汇折算收入</div>
+              <div className="text-[10px] text-slate-500">外汇折算收入{!isExw ? '（含退税口径）' : ''}</div>
               <div className="font-bold text-slate-900 mt-0.5">¥{Math.round(revenueCny).toLocaleString()}</div>
             </div>
             <div>
@@ -325,6 +328,34 @@ export const OrderExtrasPanel: React.FC<Props> = ({
               </div>
             </div>
           </div>
+
+          {!isExw && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div>
+                <div className="text-[10px] font-semibold text-slate-600">不含退税对比（0% 退税）</div>
+                <div className="font-bold text-slate-800 mt-0.5">¥{Math.round(revenueCny).toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500">采购 + 实付物流总支出</div>
+                <div className="font-bold text-slate-800 mt-0.5">¥{Math.round(netCostNoRebateCny).toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500">不退税差异</div>
+                <div className="font-bold text-slate-500 mt-0.5">
+                  ¥0{rebateCny > 0 ? <span className="text-[10px] text-rose-500 font-medium ml-1">(-¥{Math.round(rebateCny).toLocaleString()})</span> : null}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500">不含退税毛利 / 毛利率</div>
+                <div className={`font-extrabold mt-0.5 ${profitNoRebateCny >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                  ¥{Math.round(profitNoRebateCny).toLocaleString()} ({marginNoRebatePct.toFixed(1)}%)
+                  {profitNoRebateCny < 0 && profitCny >= 0 && (
+                    <span className="ml-1 text-[10px] font-semibold text-rose-600">· 仅靠退税</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
           <div className="text-[11px] text-slate-400">
             公式：毛利 = 订单总额×汇率 - 工厂含税采购总价 - 实付物流/包装成本 + (采购总价 ÷ 1.13 × 退税率)。上方客户附加费默认按实报实销自动同步扣除，不虚增毛利。
           </div>
