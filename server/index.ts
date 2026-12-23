@@ -872,12 +872,32 @@ app.get('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
   res.json(data);
 });
 
+function resolveDomesticCostCny(b: any, existingDomestic: number, admin: boolean): number {
+  const rawFeeJson = String(b.fee_breakdown_json || '').trim();
+  let isManual = false;
+  if (rawFeeJson) {
+    try {
+      const parsed = JSON.parse(rawFeeJson);
+      isManual = parsed?.cost_mode === 'manual';
+    } catch {
+      // ignore
+    }
+  }
+  if (admin) return Number(b.domestic_cost_cny || 0);
+  if (!isManual && rawFeeJson) {
+    // Pass-through customer fees auto-sync to logistics cost so admin margin stays exact
+    return Number(b.domestic_cost_cny || 0);
+  }
+  return existingDomestic;
+}
+
 app.post('/api/orders', requireSalesOrAdmin, (req, res) => {
   const b = req.body;
   const docNo = b.doc_no?.trim() || generateDocNo();
   const items = Array.isArray(b.items) ? b.items : [];
   const totalAmount = calcTotal(items, b.freight_cost, b.insurance_cost, b.discount);
   const admin = isAdmin(req);
+  const domesticCostCny = resolveDomesticCostCny(b, 0, admin);
 
   try {
     db.exec('BEGIN');
@@ -887,10 +907,10 @@ app.post('/api/orders', requireSalesOrAdmin, (req, res) => {
         buyer_address, buyer_country, buyer_tax_id, status, incoterm, currency,
         port_of_loading, port_of_discharge, transport_mode, payment_terms, delivery_time,
         validity_days, shipping_marks, bl_no, vessel_voyage, etd, eta,
-        freight_cost, insurance_cost, discount, total_amount, deposit_paid, balance_paid,
+        freight_cost, insurance_cost, fee_breakdown_json, discount, total_amount, deposit_paid, balance_paid,
         theme_id, doc_lang, contract_template, contract_clauses,
         exchange_rate, domestic_cost_cny, rebate_rate, owner_id, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       docNo,
       b.customer_id ? Number(b.customer_id) : null,
@@ -903,12 +923,12 @@ app.post('/api/orders', requireSalesOrAdmin, (req, res) => {
       b.delivery_time || '7-15 days after receiving 50% deposit',
       Number(b.validity_days || 30), b.shipping_marks || 'N/M',
       b.bl_no || '', b.vessel_voyage || '', b.etd || '', b.eta || '',
-      Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
+      Number(b.freight_cost || 0), Number(b.insurance_cost || 0), String(b.fee_breakdown_json || ''), Number(b.discount || 0),
       totalAmount, Number(b.deposit_paid || 0), Number(b.balance_paid || 0),
       b.theme_id || 'classic-blue', b.doc_lang || 'en',
       b.contract_template || 'standard-tt', b.contract_clauses || '',
       Number(b.exchange_rate || 7.25),
-      admin ? Number(b.domestic_cost_cny || 0) : 0,
+      domesticCostCny,
       Number(b.rebate_rate ?? 13),
       req.user!.uid,
       b.notes || ''
@@ -933,6 +953,7 @@ app.put('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
   const b = req.body;
   const items = Array.isArray(b.items) ? b.items : [];
   const totalAmount = calcTotal(items, b.freight_cost, b.insurance_cost, b.discount);
+  const domesticCostCny = resolveDomesticCostCny(b, Number(existing.domestic_cost_cny || 0), admin);
 
   try {
     db.exec('BEGIN');
@@ -942,7 +963,7 @@ app.put('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
         buyer_address = ?, buyer_country = ?, buyer_tax_id = ?, status = ?, incoterm = ?, currency = ?,
         port_of_loading = ?, port_of_discharge = ?, transport_mode = ?, payment_terms = ?, delivery_time = ?,
         validity_days = ?, shipping_marks = ?, bl_no = ?, vessel_voyage = ?, etd = ?, eta = ?,
-        freight_cost = ?, insurance_cost = ?, discount = ?, total_amount = ?, deposit_paid = ?, balance_paid = ?,
+        freight_cost = ?, insurance_cost = ?, fee_breakdown_json = ?, discount = ?, total_amount = ?, deposit_paid = ?, balance_paid = ?,
         theme_id = ?, doc_lang = ?, contract_template = ?, contract_clauses = ?,
         exchange_rate = ?, domestic_cost_cny = ?, rebate_rate = ?, notes = ?,
         updated_at = datetime('now', 'localtime')
@@ -957,12 +978,12 @@ app.put('/api/orders/:id', requireSalesOrAdmin, (req, res) => {
       b.transport_mode || 'By Sea', b.payment_terms || '', b.delivery_time || '',
       Number(b.validity_days || 30), b.shipping_marks || 'N/M',
       b.bl_no || '', b.vessel_voyage || '', b.etd || '', b.eta || '',
-      Number(b.freight_cost || 0), Number(b.insurance_cost || 0), Number(b.discount || 0),
+      Number(b.freight_cost || 0), Number(b.insurance_cost || 0), String(b.fee_breakdown_json || ''), Number(b.discount || 0),
       totalAmount, Number(b.deposit_paid || 0), Number(b.balance_paid || 0),
       b.theme_id || 'classic-blue', b.doc_lang || 'en',
       b.contract_template || 'standard-tt', b.contract_clauses || '',
       Number(b.exchange_rate || 7.25),
-      admin ? Number(b.domestic_cost_cny || 0) : Number(existing.domestic_cost_cny || 0),
+      domesticCostCny,
       Number(b.rebate_rate ?? 13),
       b.notes || '', id
     );
@@ -987,15 +1008,15 @@ app.post('/api/orders/:id/duplicate', requireSalesOrAdmin, (req, res) => {
         doc_no, customer_id, buyer_company, buyer_contact, buyer_email, buyer_phone,
         buyer_address, buyer_country, buyer_tax_id, status, incoterm, currency,
         port_of_loading, port_of_discharge, transport_mode, payment_terms, delivery_time,
-        validity_days, shipping_marks, freight_cost, insurance_cost, discount,
+        validity_days, shipping_marks, freight_cost, insurance_cost, fee_breakdown_json, discount,
         total_amount, deposit_paid, balance_paid, theme_id, doc_lang, contract_template, contract_clauses,
         exchange_rate, domestic_cost_cny, rebate_rate, owner_id, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       newDocNo, src.customer_id, src.buyer_company, src.buyer_contact, src.buyer_email, src.buyer_phone,
       src.buyer_address, src.buyer_country, src.buyer_tax_id, src.incoterm, src.currency,
       src.port_of_loading, src.port_of_discharge, src.transport_mode, src.payment_terms, src.delivery_time,
-      src.validity_days, src.shipping_marks, src.freight_cost, src.insurance_cost, src.discount,
+      src.validity_days, src.shipping_marks, src.freight_cost, src.insurance_cost, src.fee_breakdown_json || '', src.discount,
       src.total_amount, src.theme_id, src.doc_lang,
       src.contract_template || 'standard-tt', src.contract_clauses || '',
       src.exchange_rate || 7.25, src.domestic_cost_cny || 0, src.rebate_rate ?? 13, req.user!.uid, src.notes

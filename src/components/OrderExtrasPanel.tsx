@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Calculator, Wallet, Paperclip, Plus, Trash2, Download, Upload, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import type { Order, OrderAttachment, OrderPayment } from '../types';
+import { buildFeePatch, computeOrderFees, parseOrderFeeBreakdown } from '../utils/orderFees';
 
 interface Props {
   order: Order;
@@ -95,17 +96,30 @@ export const OrderExtrasPanel: React.FC<Props> = ({
   // Profit calculations (admin only)
   // Per export SOP: EXW (factory pickup) CANNOT claim VAT export tax rebate (0% rebate); FOB/CIF/CFR/DDP can claim 13%.
   const items = order.items || [];
-  const rate = Number(order.exchange_rate || 6.70);
+  const rate = String(order.currency || 'USD').toUpperCase() === 'CNY' ? 1 : Number(order.exchange_rate || 6.70);
   const isExw = String(order.incoterm || '').toUpperCase() === 'EXW';
   const rawRebateRate = Number(order.rebate_rate ?? 13);
   const rebateRate = isExw ? 0 : rawRebateRate;
-  const domesticCost = Number(order.domestic_cost_cny || 0);
+  const feeBreakdown = parseOrderFeeBreakdown(order);
+  const computedFees = computeOrderFees(feeBreakdown, order.incoterm, order.currency, rate);
+  const isAutoLogisticsCost = feeBreakdown.cost_mode === 'auto';
+  const domesticCost = isAutoLogisticsCost ? computedFees.totalCostCny : Number(order.domestic_cost_cny || 0);
+  const logisticsSpreadCny = computedFees.totalCostCny - domesticCost;
   const purchaseCny = items.reduce((s, it) => s + Number(it.cost_cny || 0) * Number(it.quantity || 0), 0);
   const revenueCny = grandTotal * rate;
   const rebateCny = isExw ? 0 : (purchaseCny / 1.13) * (rebateRate / 100);
   const netCostCny = purchaseCny + domesticCost - rebateCny;
   const profitCny = revenueCny - netCostCny;
   const marginPct = revenueCny > 0 ? (profitCny / revenueCny) * 100 : 0;
+
+  const handleToggleCostMode = (mode: 'auto' | 'manual') => {
+    const nextBd = { ...feeBreakdown, cost_mode: mode };
+    const patch = buildFeePatch(order, nextBd, rate);
+    if (mode === 'manual') {
+      patch.domestic_cost_cny = computedFees.totalCostCny;
+    }
+    onChangeOrder(patch);
+  };
 
   const handleAddPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,13 +248,37 @@ export const OrderExtrasPanel: React.FC<Props> = ({
               {fxInfo && <div className="text-[10px] text-emerald-600 mt-0.5">{fxInfo}</div>}
             </div>
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">国内拖车/木箱/港杂 (CNY)</label>
-              <input
-                type="number"
-                value={order.domestic_cost_cny ?? 0}
-                onChange={(e) => onChangeOrder({ domestic_cost_cny: Number(e.target.value) })}
-                className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
-              />
+              <div className="flex items-center justify-between gap-1 mb-0.5">
+                <label className="text-[11px] text-slate-500">实付物流/包装成本 (CNY)</label>
+                <button
+                  type="button"
+                  onClick={() => handleToggleCostMode(isAutoLogisticsCost ? 'manual' : 'auto')}
+                  className="text-[10px] text-blue-600 hover:text-blue-700 font-medium cursor-pointer"
+                  title="默认自动与上方客户附加费同步（实报实销不虚增毛利）；如实际货代收费更低，可切换手动改写"
+                >
+                  {isAutoLogisticsCost ? '改写实付' : '恢复自动同步'}
+                </button>
+              </div>
+              {isAutoLogisticsCost ? (
+                <div className="w-full border border-emerald-200 bg-emerald-50/50 rounded-lg px-2.5 py-1.5 text-slate-800 font-medium flex items-center justify-between">
+                  <span>¥{Math.round(domesticCost).toLocaleString()}</span>
+                  <span className="text-[10px] text-emerald-700">同步上方实报实销</span>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="number"
+                    value={order.domestic_cost_cny ?? 0}
+                    onChange={(e) => onChangeOrder({ domestic_cost_cny: Number(e.target.value) })}
+                    className="w-full border border-amber-300 bg-amber-50/30 rounded-lg px-2.5 py-1.5"
+                  />
+                  {computedFees.totalCostCny > 0 && Math.abs(logisticsSpreadCny) >= 1 && (
+                    <div className={`text-[10px] mt-0.5 ${logisticsSpreadCny >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      相对客户收费{logisticsSpreadCny >= 0 ? `多赚 +¥${Math.round(logisticsSpreadCny).toLocaleString()}` : `补贴 -¥${Math.round(Math.abs(logisticsSpreadCny)).toLocaleString()}`}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
             <div>
               <label className="block text-[11px] text-slate-500 mb-0.5">
@@ -288,7 +326,7 @@ export const OrderExtrasPanel: React.FC<Props> = ({
             </div>
           </div>
           <div className="text-[11px] text-slate-400">
-            公式：毛利 = 订单总额×汇率 - 工厂含税采购总价 - 国内港杂拖车费 + (采购总价 ÷ 1.13 × 退税率)。明细单台采购价可在上方第 3 区调整。
+            公式：毛利 = 订单总额×汇率 - 工厂含税采购总价 - 实付物流/包装成本 + (采购总价 ÷ 1.13 × 退税率)。上方客户附加费默认按实报实销自动同步扣除，不虚增毛利。
           </div>
         </div>
       )}

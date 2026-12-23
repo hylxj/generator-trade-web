@@ -171,6 +171,7 @@ export interface Order {
   eta: string;
   freight_cost: number;
   insurance_cost: number;
+  fee_breakdown_json?: string;
   discount: number;
   total_amount: number;
   deposit_paid: number;

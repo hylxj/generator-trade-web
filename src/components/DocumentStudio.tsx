@@ -48,6 +48,17 @@ import {
 } from '../data/enclosurePricing';
 import { buildOutreachTemplate, evaluateContainer, exportOrderToExcel, parseInquiryText } from '../utils/tradeTools';
 import { OrderExtrasPanel } from './OrderExtrasPanel';
+import {
+  parseOrderFeeBreakdown,
+  computeOrderFees,
+  cleanBreakdownForIncoterm,
+  buildFeePatch,
+  buildDocumentFeePrintLines,
+  getFeeMeta,
+  type FeeKey,
+  type FeeInputCurrency,
+  type OrderFeeBreakdown,
+} from '../utils/orderFees';
 import { ContractAnnexes } from './ContractAnnexes';
 import { ProductPickerModal } from './ProductPickerModal';
 import { LibraryImagePickerModal } from './LibraryImagePickerModal';
@@ -113,6 +124,7 @@ function makeEmptyOrder(): Order {
     eta: '',
     freight_cost: 0,
     insurance_cost: 0,
+    fee_breakdown_json: '',
     discount: 0,
     total_amount: 0,
     deposit_paid: 0,
@@ -212,20 +224,43 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     setOrder({ ...order, notes: cleaned ? `${line}\n${cleaned}` : line });
   };
 
+  const [fxRefreshing, setFxRefreshing] = useState(false);
+
+  const handleRefreshFeeFx = async () => {
+    const cur = String(order.currency || 'USD').toUpperCase();
+    if (cur === 'CNY') return;
+    setFxRefreshing(true);
+    try {
+      const res = await api.getFxRate(cur, true);
+      if (res && res.rate > 0) {
+        setLiveFxRate(res.rate);
+        setOrder((prev) => {
+          const bd = parseOrderFeeBreakdown(prev);
+          return { ...prev, exchange_rate: res.rate, ...buildFeePatch(prev, bd, res.rate) };
+        });
+      }
+    } catch {
+      // ignore
+    } finally {
+      setFxRefreshing(false);
+    }
+  };
+
   const handleChangeIncoterm = (nextTerm: string) => {
     const term = nextTerm.toUpperCase();
     setOrder((prev) => {
       const curPort = (prev.port_of_loading || '').trim();
       const isFactoryText = !curPort || /factory|ex\s*works|工厂/i.test(curPort);
       const isDefaultPort = /shanghai|qingdao/i.test(curPort);
+      const cleanedBd = cleanBreakdownForIncoterm(parseOrderFeeBreakdown(prev), term);
+      const feePatch = buildFeePatch(prev, cleanedBd, effectiveFxRate, term);
 
       if (term === 'EXW') {
         return {
           ...prev,
           incoterm: 'EXW',
           port_of_loading: !curPort || isDefaultPort ? 'China Factory (Ex Works)' : curPort,
-          freight_cost: 0,
-          insurance_cost: 0,
+          ...feePatch,
         };
       }
       if (term === 'FOB') {
@@ -233,13 +268,14 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
           ...prev,
           incoterm: 'FOB',
           port_of_loading: isFactoryText ? 'Shanghai, China' : curPort,
-          insurance_cost: 0,
+          ...feePatch,
         };
       }
       return {
         ...prev,
         incoterm: term,
         port_of_loading: isFactoryText ? 'Shanghai, China' : curPort,
+        ...feePatch,
       };
     });
   };
@@ -292,11 +328,29 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const items = order.items || [];
   const hasAnyPhoto = useMemo(() => items.some((it) => Boolean(it.image_url?.trim())), [items]);
 
+  const feeBreakdown = useMemo(
+    () => parseOrderFeeBreakdown(order),
+    [order.fee_breakdown_json, order.incoterm, order.freight_cost, order.insurance_cost, order.domestic_cost_cny]
+  );
+
+  const computedFees = useMemo(
+    () => computeOrderFees(feeBreakdown, order.incoterm, order.currency, effectiveFxRate),
+    [feeBreakdown, order.incoterm, order.currency, effectiveFxRate]
+  );
+
+  const updateFeeBreakdown = (updater: (prev: OrderFeeBreakdown) => OrderFeeBreakdown) => {
+    setOrder((prev) => {
+      const curBd = parseOrderFeeBreakdown(prev);
+      const nextBd = updater(curBd);
+      return { ...prev, ...buildFeePatch(prev, nextBd, effectiveFxRate) };
+    });
+  };
+
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.unit_price || 0), 0);
     const grandTotal = Math.max(
       0,
-      Number((subtotal + Number(order.freight_cost || 0) + Number(order.insurance_cost || 0) - Number(order.discount || 0)).toFixed(2))
+      Number((subtotal + computedFees.freightCost + computedFees.insuranceCost - Number(order.discount || 0)).toFixed(2))
     );
     const totalQty = items.reduce((s, it) => s + Number(it.quantity || 0), 0);
     const totalPackages = items.reduce((s, it) => s + Number(it.packages || 0), 0);
@@ -304,7 +358,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     const totalNw = items.reduce((s, it) => s + Number(it.nw_unit || 0) * Number(it.quantity || 0), 0);
     const totalGw = items.reduce((s, it) => s + Number(it.gw_unit || 0) * Number(it.quantity || 0), 0);
     return { subtotal, grandTotal, totalQty, totalPackages, totalCbm, totalNw, totalGw };
-  }, [items, order.freight_cost, order.insurance_cost, order.discount]);
+  }, [items, computedFees.freightCost, computedFees.insuranceCost, order.discount]);
 
   const theme = getDocTheme(order.theme_id);
   const lang = getDocLang(order.doc_lang);
@@ -643,7 +697,13 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const handleSave = async () => {
     setSaving(true);
     try {
-      const payload = { ...order, total_amount: totals.grandTotal };
+      const syncedFeePatch = buildFeePatch(order, feeBreakdown, effectiveFxRate);
+      const payload = {
+        ...order,
+        ...syncedFeePatch,
+        exchange_rate: effectiveFxRate,
+        total_amount: totals.grandTotal,
+      };
       const saved = order.id ? await api.updateOrder(order.id, payload) : await api.createOrder(payload);
       setOrder({ ...saved, items: saved.items || [] });
       onSaved(saved);
@@ -1104,7 +1164,14 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                   <label className="block text-[11px] text-slate-500 mb-0.5">币种</label>
                   <select
                     value={order.currency}
-                    onChange={(e) => setOrder({ ...order, currency: e.target.value })}
+                    onChange={(e) => {
+                      const nextCur = e.target.value;
+                      setOrder((prev) => {
+                        const bd = parseOrderFeeBreakdown(prev);
+                        const nextRate = nextCur.toUpperCase() === 'CNY' ? 1 : effectiveFxRate;
+                        return { ...prev, currency: nextCur, ...buildFeePatch(prev, bd, nextRate, prev.incoterm, nextCur) };
+                      });
+                    }}
                     className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
                   >
                     <option value="USD">USD</option>
@@ -1189,30 +1256,175 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     />
                   </div>
                 </div>
-                {order.incoterm !== 'EXW' && (
-                  <div>
-                    <label className="block text-[11px] text-blue-700 font-medium mb-0.5">
-                      {order.incoterm === 'FOB' ? `FOB 国内港杂/拖车/报关 (${order.currency})` : `海运费 / 国际运费 (${order.currency})`}
-                    </label>
-                    <input
-                      type="number"
-                      value={order.freight_cost}
-                      onChange={(e) => setOrder({ ...order, freight_cost: Number(e.target.value) })}
-                      className="w-full border border-blue-200 bg-blue-50/30 rounded-lg px-2.5 py-1.5"
-                    />
+                {/* Customer-Billed Logistics & Packing Fees (Dual-Currency CNY / Settlement Currency) */}
+                <div className="col-span-3 rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/50 via-white to-slate-50/70 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 pb-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold text-blue-900">
+                        客户收费明细（{order.incoterm} · 计入客户总额）
+                      </span>
+                      {String(order.currency || 'USD').toUpperCase() !== 'CNY' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white border border-blue-200 px-2 py-0.5 text-[10px] text-slate-600">
+                          汇率 1 {order.currency} = <b className="font-mono text-blue-700">{effectiveFxRate.toFixed(4)}</b> CNY
+                          <button
+                            type="button"
+                            disabled={fxRefreshing}
+                            onClick={handleRefreshFeeFx}
+                            className="text-blue-600 hover:text-blue-800 font-semibold ml-0.5 cursor-pointer disabled:opacity-50"
+                            title="立即拉取最新实时汇率"
+                          >
+                            {fxRefreshing ? '刷新中' : '刷新'}
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                    <div className="inline-flex items-center gap-1 text-[10px]">
+                      <span className="text-slate-500">单据打印：</span>
+                      <div className="inline-flex rounded-md bg-slate-100 p-0.5 border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => updateFeeBreakdown((bd) => ({ ...bd, print_mode: 'merged' }))}
+                          className={`px-2 py-0.5 rounded cursor-pointer font-medium ${
+                            feeBreakdown.print_mode === 'merged'
+                              ? 'bg-white text-blue-700 shadow-xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          合并汇总
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateFeeBreakdown((bd) => ({ ...bd, print_mode: 'itemized' }))}
+                          className={`px-2 py-0.5 rounded cursor-pointer font-medium ${
+                            feeBreakdown.print_mode === 'itemized'
+                              ? 'bg-white text-blue-700 shadow-xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          分项明细
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                )}
-                {(order.incoterm === 'CIF' || order.incoterm === 'DDP') && (
-                  <div>
-                    <label className="block text-[11px] text-indigo-700 font-medium mb-0.5">海运保险费 ({order.currency})</label>
-                    <input
-                      type="number"
-                      value={order.insurance_cost}
-                      onChange={(e) => setOrder({ ...order, insurance_cost: Number(e.target.value) })}
-                      className="w-full border border-indigo-200 bg-indigo-50/30 rounded-lg px-2.5 py-1.5"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {computedFees.activeKeys.map((feeKey: FeeKey) => {
+                      const meta = getFeeMeta(feeKey, order.incoterm);
+                      const line = feeBreakdown[feeKey];
+                      const comp = computedFees.items[feeKey];
+                      const settleCur = String(order.currency || 'USD').toUpperCase();
+                      const isSettleCny = settleCur === 'CNY';
+                      const curMode: FeeInputCurrency = isSettleCny ? 'CNY' : line.input_currency;
+
+                      return (
+                        <div
+                          key={feeKey}
+                          className="rounded-lg bg-white border border-slate-200/90 px-2.5 py-2 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-[11px] font-semibold text-slate-700" title={meta.hintCn}>
+                              {meta.labelCn}
+                            </label>
+                            {!isSettleCny && (
+                              <div className="inline-flex rounded bg-slate-100 p-0.5 text-[10px] border border-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateFeeBreakdown((bd) => ({
+                                      ...bd,
+                                      [feeKey]: { ...bd[feeKey], input_currency: 'CNY' },
+                                    }))
+                                  }
+                                  className={`px-1.5 py-0.5 rounded cursor-pointer font-semibold ${
+                                    curMode === 'CNY'
+                                      ? 'bg-amber-500 text-white'
+                                      : 'text-slate-500 hover:text-slate-800'
+                                  }`}
+                                >
+                                  ¥ CNY
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateFeeBreakdown((bd) => ({
+                                      ...bd,
+                                      [feeKey]: { ...bd[feeKey], input_currency: 'SETTLE' },
+                                    }))
+                                  }
+                                  className={`px-1.5 py-0.5 rounded cursor-pointer font-semibold ${
+                                    curMode === 'SETTLE'
+                                      ? 'bg-blue-600 text-white'
+                                      : 'text-slate-500 hover:text-slate-800'
+                                  }`}
+                                >
+                                  {settleCur === 'USD' ? '$ USD' : settleCur}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative flex-1 min-w-0">
+                              {(() => {
+                                const prefix = curMode === 'CNY' ? '¥' : settleCur === 'USD' ? '$' : settleCur === 'EUR' ? '€' : settleCur;
+                                return (
+                                  <>
+                                    <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400">
+                                      {prefix}
+                                    </span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="any"
+                                      value={line.amount || ''}
+                                      placeholder="0"
+                                      onChange={(e) => {
+                                        const v = Math.max(0, Number(e.target.value) || 0);
+                                        updateFeeBreakdown((bd) => ({
+                                          ...bd,
+                                          [feeKey]: { ...bd[feeKey], amount: v },
+                                        }));
+                                      }}
+                                      className={`w-full border rounded-lg ${prefix.length > 1 ? 'pl-11' : 'pl-6'} pr-2 py-1 text-xs font-mono ${
+                                        curMode === 'CNY'
+                                          ? 'border-amber-200 bg-amber-50/25 focus:border-amber-400'
+                                          : 'border-blue-200 bg-blue-50/25 focus:border-blue-400'
+                                      }`}
+                                    />
+                                  </>
+                                );
+                              })()}
+                            </div>
+
+                            {comp.showConverted && (
+                              <div
+                                className="shrink-0 rounded-lg border border-blue-200 bg-blue-50/70 px-2 py-1 text-[11px] font-mono font-semibold text-blue-800 whitespace-nowrap"
+                                title={`实报实销：¥${comp.raw.toLocaleString()} ÷ ${effectiveFxRate.toFixed(4)} = ${settleCur} ${comp.billed.toFixed(2)}`}
+                              >
+                                = {settleCur} {comp.billed.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
+
+                  {computedFees.totalBilled > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-blue-100 text-[11px]">
+                      <span className="text-slate-600">
+                        客户附加费合计：<b className="text-blue-800 font-mono">{fmtMoney(computedFees.totalBilled)}</b>
+                      </span>
+                      {isAdmin && (
+                        <span className="text-emerald-700 text-[10px]">
+                          {feeBreakdown.cost_mode === 'auto'
+                            ? `已按实报实销同步 ¥${Math.round(computedFees.totalCostCny).toLocaleString()} 至第 4 区成本（不虚增毛利）`
+                            : `第 4 区已启用手动实付成本覆盖`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-0.5">折扣 (-)</label>
                   <input
@@ -1776,7 +1988,16 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
               order={order}
               isAdmin={isAdmin}
               grandTotal={totals.grandTotal}
-              onChangeOrder={(patch) => setOrder((prev) => ({ ...prev, ...patch }))}
+              onChangeOrder={(patch) =>
+                setOrder((prev) => {
+                  const merged = { ...prev, ...patch };
+                  if (patch.exchange_rate !== undefined && Number(patch.exchange_rate) > 0) {
+                    const bd = parseOrderFeeBreakdown(merged);
+                    return { ...merged, ...buildFeePatch(merged, bd, Number(patch.exchange_rate)) };
+                  }
+                  return merged;
+                })
+              }
               onPaymentsSynced={async () => {
                 if (!order.id) return;
                 const refreshed = await api.getOrder(order.id);
@@ -2268,25 +2489,18 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                           <span className="text-slate-500">{lang.fields.subtotal}:</span>
                           <span className="font-medium">{fmtMoney(totals.subtotal)}</span>
                         </div>
-                        {Number(order.freight_cost) > 0 && (
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">
-                              {order.incoterm === 'FOB'
-                                ? order.doc_lang === 'zh'
-                                  ? '国内拖车及港杂报关费 (FOB)'
-                                  : 'Inland & Port Charges (FOB)'
-                                : lang.fields.freight}
-                              :
-                            </span>
-                            <span>{fmtMoney(order.freight_cost)}</span>
+                        {buildDocumentFeePrintLines(
+                          feeBreakdown,
+                          computedFees,
+                          order.incoterm,
+                          order.doc_lang,
+                          lang.fields
+                        ).map((row) => (
+                          <div key={row.key} className="flex justify-between">
+                            <span className="text-slate-500">{row.label}:</span>
+                            <span>{fmtMoney(row.amount)}</span>
                           </div>
-                        )}
-                        {Number(order.insurance_cost) > 0 && (
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">{lang.fields.insurance}:</span>
-                            <span>{fmtMoney(order.insurance_cost)}</span>
-                          </div>
-                        )}
+                        ))}
                         {Number(order.discount) > 0 && (
                           <div className="flex justify-between text-rose-600">
                             <span>{lang.fields.discount}:</span>
