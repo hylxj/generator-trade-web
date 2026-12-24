@@ -38,9 +38,9 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
       'generator rental',
     ],
     default_web_queries: [
-      '"diesel generator" ("+233" OR "wa.me/233") Ghana',
-      'site:.com.gh ("diesel generator" OR "generator sets" OR "power generator")',
-      '("generator dealer" OR "generator distributor" OR "generator supplier") ("Accra" OR "Tema" OR "Kumasi")',
+      'diesel generator dealer Ghana whatsapp',
+      'diesel generator distributor Accra Tema Ghana contact',
+      'cummins perkins diesel generator supplier Ghana',
     ],
   },
   {
@@ -55,8 +55,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     domain_tld: '.com.ng',
     default_maps_keywords: ['diesel generator supplier', 'generator dealer', 'industrial generator'],
     default_web_queries: [
-      '"diesel generator" ("+234" OR "wa.me/234") Nigeria',
-      'site:.com.ng ("diesel generator" OR "generator sets")',
+      'diesel generator dealer Lagos Nigeria whatsapp',
+      'diesel generator distributor Nigeria contact',
     ],
   },
   {
@@ -71,8 +71,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     domain_tld: '.co.ke',
     default_maps_keywords: ['diesel generator supplier', 'generator dealer', 'power generator'],
     default_web_queries: [
-      '"diesel generator" ("+254" OR "wa.me/254") Kenya',
-      'site:.co.ke ("diesel generator" OR "generator sets")',
+      'diesel generator dealer Nairobi Kenya whatsapp',
+      'diesel generator supplier Kenya contact',
     ],
   },
   {
@@ -87,8 +87,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     domain_tld: '.co.za',
     default_maps_keywords: ['diesel generator supplier', 'industrial generator dealer'],
     default_web_queries: [
-      '"diesel generator" ("+27" OR "wa.me/27") "South Africa"',
-      'site:.co.za ("diesel generator" OR "silent generator")',
+      'diesel generator dealer South Africa whatsapp',
+      'silent diesel generator supplier Johannesburg contact',
     ],
   },
   {
@@ -102,7 +102,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Dar es Salaam Port, Tanzania',
     domain_tld: '.co.tz',
     default_maps_keywords: ['diesel generator supplier', 'generator dealer'],
-    default_web_queries: ['"diesel generator" ("+255" OR "wa.me/255") Tanzania'],
+    default_web_queries: ['diesel generator dealer Dar es Salaam Tanzania whatsapp'],
   },
   {
     code: 'CI',
@@ -115,7 +115,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Abidjan Port, Cote d\'Ivoire',
     domain_tld: '.ci',
     default_maps_keywords: ['groupe electrogene', 'diesel generator supplier'],
-    default_web_queries: ['("groupe electrogene" OR "diesel generator") ("+225" OR "Abidjan")'],
+    default_web_queries: ['groupe electrogene diesel Abidjan whatsapp contact'],
   },
   {
     code: 'PH',
@@ -128,7 +128,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Manila Port, Philippines',
     domain_tld: '.com.ph',
     default_maps_keywords: ['diesel generator supplier', 'generator set dealer'],
-    default_web_queries: ['"diesel generator" ("+63" OR "Philippines") ("dealer" OR "supplier")'],
+    default_web_queries: ['diesel generator dealer Manila Philippines contact'],
   },
   {
     code: 'ID',
@@ -141,7 +141,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Tanjung Priok Port, Jakarta, Indonesia',
     domain_tld: '.co.id',
     default_maps_keywords: ['jual genset diesel', 'distributor genset'],
-    default_web_queries: ['("jual genset" OR "diesel generator") ("+62" OR "wa.me/62") Jakarta'],
+    default_web_queries: ['distributor genset diesel Jakarta whatsapp'],
   },
   {
     code: 'AE',
@@ -154,7 +154,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Jebel Ali Port, Dubai, UAE',
     domain_tld: '.ae',
     default_maps_keywords: ['diesel generator supplier', 'generator trading'],
-    default_web_queries: ['"diesel generator" ("+971" OR "wa.me/971") Dubai'],
+    default_web_queries: ['diesel generator trading Dubai UAE whatsapp'],
   },
   {
     code: 'SA',
@@ -167,7 +167,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Jeddah / Dammam Port, Saudi Arabia',
     domain_tld: '.com.sa',
     default_maps_keywords: ['diesel generator supplier', 'power generator dealer'],
-    default_web_queries: ['"diesel generator" ("+966" OR "wa.me/966") ("Riyadh" OR "Jeddah" OR "Dammam")'],
+    default_web_queries: ['diesel generator supplier Riyadh Jeddah Saudi Arabia contact'],
   },
   {
     code: 'PE',
@@ -180,7 +180,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     port_of_discharge: 'Callao Port, Peru',
     domain_tld: '.com.pe',
     default_maps_keywords: ['grupos electrogenos diesel', 'venta de generadores electricos'],
-    default_web_queries: ['("grupo electrogeno" OR "generador diesel") ("+51" OR "wa.me/51") Peru'],
+    default_web_queries: ['venta grupos electrogenos diesel Lima Peru whatsapp'],
   },
 ];
 
@@ -1016,19 +1016,33 @@ export async function runLeadSearch(params: {
     }
   }
 
-  // 2. Google Organic Search engine (discovers WhatsApp numbers, local .com.gh sites & dealers without Maps pin)
+  // 2. Google Organic Search engine (Serper free-tier compatible plain queries; auto-fallback if dork blocked)
   if (engine === 'search' || engine === 'both') {
-    const hasQuotesOrSite = /["']|site:|OR|\+\d{2,3}/.test(keyword);
-    const searchQuery = hasQuotesOrSite
-      ? keyword
-      : `"${keyword}" ("+${preset.calling_code}" OR "wa.me/${preset.calling_code}" OR "${locationStr}")`;
+    const sanitizePlain = (raw: string) =>
+      raw
+        .replace(/\bsite:\S+/gi, ' ')
+        .replace(/\b(OR|AND)\b/g, ' ')
+        .replace(/["()]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
-    const searchData = await callSerper(
-      'search',
-      { q: searchQuery, gl: preset.gl, hl: 'en', num: 20 },
-      apiKey
+    const lowerKw = keyword.toLowerCase();
+    const hasCountry = lowerKw.includes(preset.name_en.toLowerCase()) || (city && lowerKw.includes(city.toLowerCase()));
+    const hasContactWord = /\b(whatsapp|contact|dealer|distributor|supplier)\b/i.test(keyword);
+    const searchQuery = sanitizePlain(
+      `${keyword}${hasCountry ? '' : ` ${locationStr}`}${hasContactWord ? '' : ' dealer whatsapp'}`
     );
-    creditsUsed += 1;
+
+    let searchData: any = null;
+    try {
+      searchData = await callSerper('search', { q: searchQuery, gl: preset.gl, hl: 'en', num: 20 }, apiKey);
+      creditsUsed += 1;
+    } catch (err: any) {
+      // If Maps already returned results in dual mode, don't fail the whole batch on a search error
+      if (engine === 'search' || rawCount === 0) {
+        throw err;
+      }
+    }
     const organic: any[] = Array.isArray(searchData?.organic) ? searchData.organic : [];
     rawCount += organic.length;
 

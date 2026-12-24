@@ -749,7 +749,7 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                   }`}
                   title={wq}
                 >
-                  {i === 0 ? `搜 +${activePreset.calling_code} WhatsApp` : `搜 ${activePreset.domain_tld} 官网`}
+                  {i === 0 ? `搜 ${activePreset.name_cn} WhatsApp 经销商` : `搜 ${activePreset.name_cn} 官网联系`}
                 </button>
               ))}
             </div>
