@@ -20,6 +20,7 @@ export interface CompanyProfile {
   logo_url: string;
   stamp_url?: string;
   show_logo?: number;
+  default_markup_pct?: number;
 }
 
 export interface AuthUser {

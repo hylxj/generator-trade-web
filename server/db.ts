@@ -299,6 +299,33 @@ export function seedInitialData() {
 
   ensureColumn('company_profile', 'stamp_url', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('company_profile', 'show_logo', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('company_profile', 'default_markup_pct', 'REAL');
+
+  // Backfill system default_markup_pct from active products (mode) if not yet recorded
+  try {
+    const cpMarkup = db.prepare('SELECT default_markup_pct FROM company_profile WHERE id = 1').get() as
+      | { default_markup_pct?: number | null }
+      | undefined;
+    if (cpMarkup && (cpMarkup.default_markup_pct === null || cpMarkup.default_markup_pct === undefined)) {
+      const modeRow = db
+        .prepare(`
+          SELECT markup_pct, COUNT(*) as cnt
+          FROM products
+          WHERE cost_cny > 0 AND markup_pct IS NOT NULL
+          GROUP BY markup_pct
+          ORDER BY cnt DESC, markup_pct ASC
+          LIMIT 1
+        `)
+        .get() as { markup_pct?: number } | undefined;
+      const initMarkup =
+        modeRow && modeRow.markup_pct !== undefined && Number.isFinite(Number(modeRow.markup_pct))
+          ? Number(modeRow.markup_pct)
+          : 18;
+      db.prepare('UPDATE company_profile SET default_markup_pct = ? WHERE id = 1').run(initMarkup);
+    }
+  } catch {
+    // ignore if table not yet seeded
+  }
 
   // Backfill demo cost_cny for initial generator products if still 0
   const demoCosts: Record<string, number> = {

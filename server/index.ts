@@ -397,10 +397,42 @@ app.get('/api/dashboard', (req, res) => {
   res.json({ customerCount: customerCount.c, productCount, orderStats, recentOrders });
 });
 
+function getSystemDefaultMarkupPct(): number {
+  const row = db.prepare('SELECT default_markup_pct FROM company_profile WHERE id = 1').get() as
+    | { default_markup_pct?: number | null }
+    | undefined;
+  if (
+    row &&
+    row.default_markup_pct !== null &&
+    row.default_markup_pct !== undefined &&
+    Number.isFinite(Number(row.default_markup_pct))
+  ) {
+    return Number(row.default_markup_pct);
+  }
+  const modeRow = db
+    .prepare(`
+      SELECT markup_pct, COUNT(*) as cnt
+      FROM products
+      WHERE cost_cny > 0 AND markup_pct IS NOT NULL
+      GROUP BY markup_pct
+      ORDER BY cnt DESC, markup_pct ASC
+      LIMIT 1
+    `)
+    .get() as { markup_pct?: number } | undefined;
+  if (modeRow && modeRow.markup_pct !== undefined && Number.isFinite(Number(modeRow.markup_pct))) {
+    return Number(modeRow.markup_pct);
+  }
+  return 18;
+}
+
 // Company profile
-app.get('/api/company', (_req, res) => {
-  const row = db.prepare('SELECT * FROM company_profile WHERE id = 1').get();
-  res.json(row || {});
+app.get('/api/company', (req, res) => {
+  const row = (db.prepare('SELECT * FROM company_profile WHERE id = 1').get() || {}) as Record<string, any>;
+  if (!isAdmin(req)) {
+    const { default_markup_pct: _dm, ...safeRow } = row;
+    return res.json(safeRow);
+  }
+  res.json({ ...row, default_markup_pct: getSystemDefaultMarkupPct() });
 });
 
 app.put('/api/company', requireAdmin, (req, res) => {
@@ -553,7 +585,8 @@ app.get('/api/alternators/pricing', async (req, res) => {
     .prepare('SELECT brand_id, power_tier, delta_cny, notes, updated_at FROM alternator_pricing ORDER BY brand_id, power_tier')
     .all() as any[];
 
-  const markupMult = 1.18;
+  const sysMarkup = getSystemDefaultMarkupPct();
+  const markupMult = 1 + sysMarkup / 100;
   const mapped = rows.map((r) => {
     const cny = Number(r.delta_cny || 0);
     const sell = cny > 0 ? Math.round((currency === 'CNY' ? cny : cny / fxRate) * markupMult) : 0;
@@ -632,6 +665,9 @@ app.post('/api/products/reprice', requireAdmin, async (req, res) => {
       const rounded = Math.round(rawUsd / step) * step;
       stmt.run(rounded, markupPct, rate, r.id);
     }
+    db.prepare(
+      "UPDATE company_profile SET default_markup_pct = ?, updated_at = datetime('now', 'localtime') WHERE id = 1"
+    ).run(markupPct);
     db.exec('COMMIT');
     res.json({ ok: true, updated: rows.length, fx_rate: rate, markup_pct: markupPct, source });
   } catch (err: any) {
@@ -642,6 +678,7 @@ app.post('/api/products/reprice', requireAdmin, async (req, res) => {
 
 app.post('/api/products', requireAdmin, (req, res) => {
   const b = req.body;
+  const defMarkup = getSystemDefaultMarkupPct();
   try {
     const info = db.prepare(`
       INSERT INTO products (
@@ -660,7 +697,7 @@ app.post('/api/products', requireAdmin, (req, res) => {
       b.dimension_mm || '', Number(b.cbm || 0), Number(b.net_weight || 0), Number(b.gross_weight || 0),
       b.image_url || '', b.specs || '',
       b.power_tier || 'standard_80',
-      isAdmin(req) ? Number(b.markup_pct ?? 18) : 18,
+      isAdmin(req) ? Number(b.markup_pct ?? defMarkup) : defMarkup,
       isAdmin(req) ? Number(b.fx_rate_used ?? 6.7017) : 6.7017
     );
     res.status(201).json(db.prepare('SELECT * FROM products WHERE id = ?').get(info.lastInsertRowid));
@@ -694,7 +731,9 @@ app.put('/api/products/:id', requireAdmin, (req, res) => {
       b.dimension_mm || '', Number(b.cbm || 0), Number(b.net_weight || 0), Number(b.gross_weight || 0),
       b.image_url || '', b.specs || '',
       b.power_tier || existing?.power_tier || 'standard_80',
-      isAdmin(req) ? Number(b.markup_pct ?? existing?.markup_pct ?? 18) : Number(existing?.markup_pct ?? 18),
+      isAdmin(req)
+        ? Number(b.markup_pct ?? existing?.markup_pct ?? getSystemDefaultMarkupPct())
+        : Number(existing?.markup_pct ?? getSystemDefaultMarkupPct()),
       isAdmin(req) ? Number(b.fx_rate_used ?? existing?.fx_rate_used ?? 6.7017) : Number(existing?.fx_rate_used ?? 6.7017),
       id
     );

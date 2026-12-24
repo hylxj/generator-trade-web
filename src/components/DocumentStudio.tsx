@@ -207,6 +207,21 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     return liveFxRate > 0 ? liveFxRate : 6.70;
   }, [order.currency, order.exchange_rate, liveFxRate]);
 
+  const systemMarkupPct = useMemo(() => {
+    if (
+      company?.default_markup_pct !== undefined &&
+      company?.default_markup_pct !== null &&
+      Number.isFinite(Number(company.default_markup_pct))
+    ) {
+      return Number(company.default_markup_pct);
+    }
+    const priced = products.find(
+      (p) => Number(p.cost_cny || 0) > 0 && p.markup_pct !== undefined && p.markup_pct !== null && Number.isFinite(Number(p.markup_pct))
+    );
+    if (priced) return Number(priced.markup_pct);
+    return 18;
+  }, [company?.default_markup_pct, products]);
+
   const addedCounts = useMemo(() => {
     const map: Record<number, number> = {};
     for (const it of order.items || []) {
@@ -317,7 +332,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
         cost_cny: p.cost_cny || 0,
       };
       preItem.config_json = JSON.stringify(
-        parseItemEnclosureConfig(preItem, p, effectiveFxRate, p.markup_pct ?? 18)
+        parseItemEnclosureConfig(preItem, p, effectiveFxRate, p.markup_pct ?? systemMarkupPct)
       );
       setOrder({ ...makeEmptyOrder(), items: [preItem], total_amount: p.unit_price });
     } else {
@@ -472,7 +487,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
         cost_cny: p.cost_cny || 0,
       };
       newItem.config_json = JSON.stringify(
-        parseItemEnclosureConfig(newItem, p, effectiveFxRate, p.markup_pct ?? 18)
+        parseItemEnclosureConfig(newItem, p, effectiveFxRate, p.markup_pct ?? systemMarkupPct)
       );
       return { ...prev, items: [...curItems, newItem] };
     });
@@ -523,7 +538,8 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
       return { altCostCny: 0, altUnitPrice: 0, isConfigured: true, isManual: false, changed: false };
     }
     const cur = String(currency || 'USD').toUpperCase();
-    const mult = 1 + Number(markupPct || 18) / 100;
+    const safeMarkup = Number.isFinite(Number(markupPct)) ? Number(markupPct) : systemMarkupPct;
+    const mult = 1 + safeMarkup / 100;
     const rate = fxRate > 0 ? fxRate : 6.71;
 
     if (isAdmin) {
@@ -624,13 +640,13 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     const next = items.map((it, i) => {
       if (i !== idx) return it;
       const prod = products.find((p) => p.id === it.product_id) || null;
-      const curCfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? 18);
+      const curCfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? systemMarkupPct);
       const mergedPatch: Partial<ItemEnclosureConfig> = { ...patch };
       // Clear manual override when switching to a different alternator brand
       if (patch.alternator_brand_id && patch.alternator_brand_id !== curCfg.alternator_brand_id && patch.alternator_manual_delta_cny === undefined) {
         mergedPatch.alternator_manual_delta_cny = 0;
       }
-      const markupPct = curCfg.markup_pct || prod?.markup_pct || 18;
+      const markupPct = curCfg.markup_pct ?? prod?.markup_pct ?? systemMarkupPct;
       const res = calcEnclosurePricing(
         { ...curCfg, ...mergedPatch },
         { currency: order.currency, fxRate: effectiveFxRate, markupPct },
@@ -1587,11 +1603,11 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                     {/* Dynamic Silent Canopy & Mobile Trailer Configurator */}
                     {(() => {
                       const prod = products.find((p) => p.id === it.product_id) || null;
-                      const cfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? 18);
+                      const cfg = parseItemEnclosureConfig(it, prod, effectiveFxRate, prod?.markup_pct ?? systemMarkupPct);
                       const calc = calcEnclosurePricing(cfg, {
                         currency: order.currency,
                         fxRate: effectiveFxRate,
-                        markupPct: cfg.markup_pct || prod?.markup_pct || 18,
+                        markupPct: cfg.markup_pct ?? prod?.markup_pct ?? systemMarkupPct,
                       });
                       const availThicknesses = getAvailableThicknesses(calc.tier);
                       const availStyles = getAvailableStyles(calc.tier, calc.config.thickness);
@@ -1603,7 +1619,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
                         calc.config,
                         order.currency,
                         effectiveFxRate,
-                        calc.config.markup_pct || prod?.markup_pct || 18
+                        calc.config.markup_pct ?? prod?.markup_pct ?? systemMarkupPct
                       );
                       const hasAnyChange = hasAddon || altCalc.changed;
 
@@ -2753,7 +2769,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
         isAdmin={isAdmin}
         currency={order.currency}
         fxRate={effectiveFxRate}
-        markupPct={18}
+        markupPct={systemMarkupPct}
       />
 
       {/* Alternator Brand Price-Diff Table Modal */}
@@ -2764,7 +2780,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
         isAdmin={isAdmin}
         currency={order.currency}
         fxRate={effectiveFxRate}
-        markupPct={18}
+        markupPct={systemMarkupPct}
       />
     </div>
   );

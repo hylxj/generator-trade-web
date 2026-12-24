@@ -171,6 +171,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
   const [currency, setCurrency] = useState<'USD' | 'CNY'>('USD');
   const [fxRate, setFxRate] = useState<number>(6.71);
   const [fxLoading, setFxLoading] = useState(false);
+  const [sysDefaultMarkup, setSysDefaultMarkup] = useState<number>(15);
   const [markupPct, setMarkupPct] = useState<number>(15);
   const [roundStep, setRoundStep] = useState<number>(10);
   const [freightPerUnitCny, setFreightPerUnitCny] = useState<number>(0);
@@ -210,10 +211,39 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
       api.getAlternatorPricing('USD').catch(() => ({ items: [] })),
     ])
       .then(([prods, comp, fx, alt]) => {
-        setProducts(prods || []);
+        const list = prods || [];
+        setProducts(list);
         setCompany(comp);
         if (fx?.rate && Number(fx.rate) > 0) setFxRate(Number(fx.rate));
         setAltRows(alt?.items || []);
+        // Sync initial markup with active system default markup
+        let resolvedMarkup: number | null = null;
+        if (
+          comp?.default_markup_pct !== undefined &&
+          comp?.default_markup_pct !== null &&
+          Number.isFinite(Number(comp.default_markup_pct))
+        ) {
+          resolvedMarkup = Number(comp.default_markup_pct);
+        } else {
+          const counts = new Map<number, number>();
+          for (const p of list) {
+            if (Number(p.cost_cny || 0) > 0 && p.markup_pct !== undefined && p.markup_pct !== null && Number.isFinite(Number(p.markup_pct))) {
+              const m = Number(p.markup_pct);
+              counts.set(m, (counts.get(m) || 0) + 1);
+            }
+          }
+          let bestCnt = -1;
+          for (const [m, cnt] of counts.entries()) {
+            if (cnt > bestCnt) {
+              resolvedMarkup = m;
+              bestCnt = cnt;
+            }
+          }
+        }
+        if (resolvedMarkup !== null) {
+          setSysDefaultMarkup(resolvedMarkup);
+          setMarkupPct(resolvedMarkup);
+        }
       })
       .finally(() => setLoading(false));
   }, []);
@@ -490,7 +520,10 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
         profitCny = Math.round(sellCny - totalCostCny);
       } else {
         // Sales role or product without CNY cost: derive safely from catalog unit_price (USD)
-        const defMarkup = Number(p.markup_pct || 18);
+        const defMarkup =
+          p.markup_pct !== undefined && p.markup_pct !== null && Number.isFinite(Number(p.markup_pct))
+            ? Number(p.markup_pct)
+            : sysDefaultMarkup;
         const baseUsdAtMarkup = Number(p.unit_price || 0) * (mult / (1 + defMarkup / 100));
         const baseInCur = currency === 'CNY' ? baseUsdAtMarkup * rate : baseUsdAtMarkup;
         const extraInCur = currency === 'CNY' ? extraCny * mult + freightCny : (extraCny * mult + freightCny) / rate;
@@ -565,7 +598,7 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
         },
       };
     });
-  }, [rows, fxRate, markupPct, currency, roundStep, incoterm, freightPerUnitCny, altRows, isAdmin]);
+  }, [rows, fxRate, markupPct, currency, roundStep, incoterm, freightPerUnitCny, altRows, isAdmin, sysDefaultMarkup]);
 
   const handleExportXlsx = async () => {
     if (!computedRows.length) {
@@ -1022,19 +1055,21 @@ export function ExcelQuoteBuilder({ isAdmin, onOpenOrder }: ExcelQuoteBuilderPro
               />
               <span className="text-xs font-semibold text-slate-500">%</span>
             </div>
-            <div className="flex gap-1 mt-1.5">
-              {[10, 15, 18, 20, 25].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => setMarkupPct(pct)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
-                    markupPct === pct ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {pct}%
-                </button>
-              ))}
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {Array.from(new Set([sysDefaultMarkup, 10, 15, 18, 20, 25]))
+                .sort((a, b) => a - b)
+                .map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setMarkupPct(pct)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                      markupPct === pct ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {pct}%{pct === sysDefaultMarkup ? '·系统' : ''}
+                  </button>
+                ))}
             </div>
           </div>
 

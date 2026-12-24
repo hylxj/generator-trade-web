@@ -132,6 +132,28 @@ function parseKwNumber(raw?: string): number {
   return m ? Number(m[1]) : 0;
 }
 
+function inferActiveMarkupPct(products: Product[], companyDefault?: number | null): number {
+  if (companyDefault !== null && companyDefault !== undefined && Number.isFinite(Number(companyDefault))) {
+    return Number(companyDefault);
+  }
+  const counts = new Map<number, number>();
+  for (const p of products) {
+    if (Number(p.cost_cny || 0) > 0 && p.markup_pct !== undefined && p.markup_pct !== null && Number.isFinite(Number(p.markup_pct))) {
+      const m = Number(p.markup_pct);
+      counts.set(m, (counts.get(m) || 0) + 1);
+    }
+  }
+  let best: number | null = null;
+  let bestCnt = -1;
+  for (const [m, cnt] of counts.entries()) {
+    if (cnt > bestCnt) {
+      best = m;
+      bestCnt = cnt;
+    }
+  }
+  return best !== null ? best : 18;
+}
+
 export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [list, setList] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
@@ -146,6 +168,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
   const [detailItem, setDetailItem] = useState<Product | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [liveFx, setLiveFx] = useState<{ rate: number; source: string; fallback?: boolean } | null>(null);
+  const [activeMarkup, setActiveMarkup] = useState<number>(18);
   const [markupInput, setMarkupInput] = useState('18');
   const [repricing, setRepricing] = useState(false);
   const [repriceMsg, setRepriceMsg] = useState('');
@@ -172,6 +195,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
     const detectedSuf = extractAlternatorSuffix(item.alternator_brand);
     const nextItem: Partial<Product> = {
       ...item,
+      markup_pct: item.markup_pct !== undefined && item.markup_pct !== null ? item.markup_pct : activeMarkup,
       alternator_brand:
         item.alternator_brand?.trim() ||
         (item.category === 'Portable Series' ? '100% Copper AVR Alternator' : formatAlternatorDisplay(detectedAlt, detectedSuf)),
@@ -265,13 +289,22 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
     }));
   };
 
-  const load = async (q = search) => {
-    setList(await api.getProducts(q));
+  const load = async (q = search, syncMarkup = false) => {
+    const [prods, comp] = await Promise.all([
+      api.getProducts(q),
+      syncMarkup && isAdmin ? api.getCompany().catch(() => null) : Promise.resolve(null),
+    ]);
+    setList(prods);
+    if (syncMarkup && isAdmin) {
+      const resolved = inferActiveMarkupPct(prods, comp?.default_markup_pct);
+      setActiveMarkup(resolved);
+      setMarkupInput(String(resolved));
+    }
     api.getSiteStatus().then(setSiteStatus).catch(() => {});
   };
 
   useEffect(() => {
-    load();
+    load(search, true);
     api.getFxRate('USD', false).then((r) => setLiveFx(r)).catch(() => {});
   }, [isAdmin]);
 
@@ -287,8 +320,10 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
     try {
       const res = await api.repriceProducts({ markup_pct: pct, use_live_fx: true });
       setLiveFx({ rate: res.fx_rate, source: res.source });
+      setActiveMarkup(res.markup_pct);
+      setMarkupInput(String(res.markup_pct));
       setRepriceMsg(`已按实时汇率 ${res.fx_rate}（${res.source}）+ ${res.markup_pct}% 重算全部 ${res.updated} 款机型 USD 卖价`);
-      await load();
+      await load(search, false);
     } catch (err: any) {
       alert(err?.message || '重算失败');
     } finally {
@@ -440,6 +475,9 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         <div className="bg-amber-50/70 rounded-xl border border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3 text-amber-900">
             <span className="font-semibold">内部定价基准（仅管理员可见，报价单不展示）：</span>
+            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 font-bold">
+              当前已生效：+{activeMarkup}%
+            </span>
             <span>
               当前实时汇率：<strong>1 USD = {liveFx?.rate ? liveFx.rate.toFixed(4) : '获取中...'} CNY</strong>
               {liveFx?.source ? `（${liveFx.source}）` : ''}
@@ -1324,7 +1362,11 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         isAdmin={isAdmin}
         currency="USD"
         fxRate={liveFx?.rate || 6.70}
-        markupPct={Number(markupInput) || 18}
+        markupPct={
+          markupInput.trim() !== '' && Number.isFinite(Number(markupInput)) && Number(markupInput) >= 0
+            ? Number(markupInput)
+            : activeMarkup
+        }
       />
 
       <AlternatorPriceModal
@@ -1333,7 +1375,11 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
         isAdmin={isAdmin}
         currency="USD"
         fxRate={liveFx?.rate || 6.70}
-        markupPct={Number(markupInput) || 18}
+        markupPct={
+          markupInput.trim() !== '' && Number.isFinite(Number(markupInput)) && Number(markupInput) >= 0
+            ? Number(markupInput)
+            : activeMarkup
+        }
       />
     </div>
   );
