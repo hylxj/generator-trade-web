@@ -233,6 +233,55 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     UNIQUE(brand_id, power_tier)
   );
+
+  CREATE TABLE IF NOT EXISTS lead_prospects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dedup_key TEXT NOT NULL UNIQUE,
+    company_name TEXT NOT NULL,
+    country_code TEXT NOT NULL DEFAULT 'GH',
+    country_name TEXT NOT NULL DEFAULT 'Ghana',
+    city TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    whatsapp TEXT NOT NULL DEFAULT '',
+    emails TEXT NOT NULL DEFAULT '',
+    brands_detected TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    rating REAL NOT NULL DEFAULT 0,
+    review_count INTEGER NOT NULL DEFAULT 0,
+    source_type TEXT NOT NULL DEFAULT 'maps',
+    source_query TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '',
+    snippet TEXT NOT NULL DEFAULT '',
+    quality_grade TEXT NOT NULL DEFAULT 'B',
+    quality_score INTEGER NOT NULL DEFAULT 0,
+    enrich_status TEXT NOT NULL DEFAULT 'pending',
+    outreach_status TEXT NOT NULL DEFAULT 'new',
+    contacted_at TEXT NOT NULL DEFAULT '',
+    crm_customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    owner_id INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_lead_prospects_country ON lead_prospects(country_code, quality_score DESC);
+  CREATE INDEX IF NOT EXISTS idx_lead_prospects_status ON lead_prospects(outreach_status);
+
+  CREATE TABLE IF NOT EXISTS lead_search_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    country_code TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    query TEXT NOT NULL,
+    engine TEXT NOT NULL DEFAULT 'both',
+    credits_used INTEGER NOT NULL DEFAULT 0,
+    raw_count INTEGER NOT NULL DEFAULT 0,
+    saved_count INTEGER NOT NULL DEFAULT 0,
+    user_id INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
 `);
 
 try {
@@ -300,6 +349,7 @@ export function seedInitialData() {
   ensureColumn('company_profile', 'stamp_url', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('company_profile', 'show_logo', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('company_profile', 'default_markup_pct', 'REAL');
+  ensureColumn('company_profile', 'serper_api_key', "TEXT NOT NULL DEFAULT ''");
 
   // Backfill system default_markup_pct from active products (mode) if not yet recorded
   try {

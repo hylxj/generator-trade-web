@@ -1,0 +1,1548 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Radar,
+  Search,
+  KeyRound,
+  Download,
+  Globe,
+  MessageCircle,
+  Mail,
+  UserPlus,
+  CheckCircle2,
+  RefreshCw,
+  Trash2,
+  ExternalLink,
+  Copy,
+  Check,
+  Sparkles,
+  Link2,
+  X,
+  Star,
+  MapPin,
+  ShieldAlert,
+  Pencil,
+  Table2,
+} from 'lucide-react';
+import { api } from '../api';
+import type { LeadCountryPreset, LeadProspect, LeadSearchLog, Product } from '../types';
+
+interface Props {
+  isAdmin: boolean;
+  onGoExcelQuote?: () => void;
+  onGoCustomers?: () => void;
+}
+
+const OUTREACH_STATUS_OPTIONS = [
+  { value: 'new', label: '待联系', badge: 'bg-slate-100 text-slate-700' },
+  { value: 'contacted', label: '已发开发信', badge: 'bg-blue-100 text-blue-700' },
+  { value: 'replied', label: '已回复', badge: 'bg-amber-100 text-amber-800' },
+  { value: 'qualified', label: '意向报价中', badge: 'bg-emerald-100 text-emerald-700' },
+  { value: 'ignored', label: '已忽略', badge: 'bg-slate-100 text-slate-400' },
+];
+
+function cleanWaDigits(raw?: string): string {
+  return String(raw || '').replace(/\D/g, '');
+}
+
+function buildOutreachTemplates(
+  lead: LeadProspect,
+  preset: LeadCountryPreset | undefined,
+  sampleProducts: Product[]
+): {
+  waShort: string;
+  waPriceCompare: string;
+  emailSubject: string;
+  emailBody: string;
+} {
+  const company = lead.company_name || 'your team';
+  const countryEn = preset?.name_en || lead.country_name || 'your country';
+  const port = preset?.port_of_discharge || `main port in ${countryEn}`;
+  const brandsList = String(lead.brands_detected || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const brandHook = brandsList.length
+    ? `I noticed ${company} supplies ${brandsList.slice(0, 3).join(' / ')} generators in ${lead.city || countryEn}.`
+    : `I saw ${company} is an active power generator supplier in ${lead.city || countryEn}.`;
+
+  // Pick 4 representative USD benchmark models from live ERP catalog
+  const preferredSkus = ['CUM-50KW-FP', 'CUM-100KW', 'CUM-200KW', 'PK-100KW', 'WC-100KW', 'YC-100KW'];
+  const picks: Product[] = [];
+  for (const sku of preferredSkus) {
+    const hit = sampleProducts.find((p) => p.sku === sku && Number(p.unit_price) > 0);
+    if (hit && picks.length < 4) picks.push(hit);
+  }
+  if (picks.length < 3) {
+    for (const p of sampleProducts) {
+      if (Number(p.unit_price) > 0 && p.category !== 'Portable Series' && !picks.some((x) => x.id === p.id)) {
+        picks.push(p);
+        if (picks.length >= 4) break;
+      }
+    }
+  }
+  const priceLines = picks.length
+    ? picks
+        .map(
+          (p) =>
+            `• ${p.power_kw || p.power_kva} (${p.sku} · ${p.engine_brand || p.category}): ~$${Number(p.unit_price).toLocaleString()} (Open-frame China factory ref.)`
+        )
+        .join('\n')
+    : '• 50kW / 100kW / 200kW / 500kW Cummins, Perkins, Weichai & Yuchai sets (Open & 68–75dBA Silent Canopy)';
+
+  const waShort = `Hello ${company} team,
+
+${brandHook}
+
+We are DINGGANG Power — a direct diesel generator manufacturer in China (20kW–2000kW: Cummins, Perkins, Weichai, Yuchai & Shangchai, 100% pure copper brushless alternators, 50Hz 400/230V open or silent canopy).
+
+Many distributors in ${countryEn} use us as a direct factory backup source to improve dealer margins on 30kVA–625kVA projects.
+
+May I send our latest dealer wholesale price list (FOB China / CIF ${port}) so you can compare side-by-side with your current supplier?
+
+Catalog: https://www.dinggangpower.com
+Best regards,
+DINGGANG Power Export Desk`;
+
+  const waPriceCompare = `Hello ${company} team,
+
+${brandHook}
+
+We are DINGGANG Power (China source factory for Cummins, Perkins, Weichai, Yuchai & Shangchai diesel generators, 50Hz 400/230V). For quick dealer price comparison, here are a few factory reference prices:
+
+${priceLines}
+(Optional 1.5mm weatherproof silent canopy, ATS auto-start & 50°C tropical radiator available; full load-bank test video before shipment.)
+
+Which kVA range sells fastest for you in ${lead.city || countryEn}? I can send a tailored FOB / CIF ${port} multi-brand comparison Excel right away.
+
+Website: https://www.dinggangpower.com`;
+
+  const emailSubject = `China Factory Dealer Price Comparison — Cummins / Perkins / Weichai Diesel Generators (${port})`;
+  const emailBody = `Dear ${company} Procurement / Sales Team,
+
+${brandHook}
+
+We are Chengdu Dinggang Zhuoyue Technology Co., Ltd. (DINGGANG Power), a factory-direct diesel generator packager and exporter in China supplying overseas distributors across West & East Africa.
+
+Why local dealers partner with us for price comparison:
+1. Full Engine Lineup (20kW – 2000kW): Genuine Cummins (DCEC/CCEC), Perkins, Weichai, Yuchai, Shangchai (SDEC) & budget Weifang Ricardo sets.
+2. Honest 100% Copper Brushless Alternators (Wuxi Faraday / Stamford / Leroy-Somer options) + SmartGen/DeepSea controllers + optional 1.5mm/2.0mm rainproof silent canopy & ATS.
+3. Factory-Direct Wholesale Pricing & Fast Lead Time (10–18 days) with 25%–110% load-bank test video before shipment to ${port}.
+
+Current reference models:
+${priceLines}
+
+If you let us know your regular kVA ratings (e.g. 30kVA / 60kVA / 100kVA / 200kVA / 500kVA), we will prepare a side-by-side dealer quotation sheet within 24 hours for your comparison.
+
+Best regards,
+DINGGANG Power Export Team
+WhatsApp / Tel: +86 17711023885
+Email: dinggang4500@gmail.com
+Website: https://www.dinggangpower.com`;
+
+  return { waShort, waPriceCompare, emailSubject, emailBody };
+}
+
+export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCustomers }) => {
+  // Config & presets
+  const [configured, setConfigured] = useState(false);
+  const [maskedKey, setMaskedKey] = useState('');
+  const [creditsUsed, setCreditsUsed] = useState(0);
+  const [presets, setPresets] = useState<LeadCountryPreset[]>([]);
+  const [recentLogs, setRecentLogs] = useState<LeadSearchLog[]>([]);
+
+  // Search controls (default Ghana!)
+  const [countryCode, setCountryCode] = useState('GH');
+  const [city, setCity] = useState('Accra');
+  const [keyword, setKeyword] = useState('diesel generator supplier');
+  const [engine, setEngine] = useState<'both' | 'maps' | 'search'>('both');
+  const [autoEnrich, setAutoEnrich] = useState(true);
+  const [searching, setSearching] = useState(false);
+
+  // List & filters
+  const [items, setItems] = useState<LeadProspect[]>([]);
+  const [stats, setStats] = useState({
+    total: 0,
+    grade_a: 0,
+    with_whatsapp: 0,
+    with_email: 0,
+    in_crm: 0,
+    contacted: 0,
+    pending_enrich: 0,
+  });
+  const [countries, setCountries] = useState<{ country_code: string; country_name: string; cnt: number }[]>([]);
+  const [filterCountry, setFilterCountry] = useState('ALL');
+  const [filterGrade, setFilterGrade] = useState('ALL');
+  const [filterContact, setFilterContact] = useState('ALL');
+  const [filterStatus, setFilterStatus] = useState('ALL');
+  const [searchQ, setSearchQ] = useState('');
+  const [loadingList, setLoadingList] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+
+  // Busy & toast
+  const [enriching, setEnriching] = useState(false);
+  const [enrichingId, setEnrichingId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [copiedKey, setCopiedKey] = useState('');
+
+  // Modals
+  const [configOpen, setConfigOpen] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [savingKey, setSavingKey] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestMsg, setKeyTestMsg] = useState('');
+
+  const [parseUrlOpen, setParseUrlOpen] = useState(false);
+  const [manualUrl, setManualUrl] = useState('');
+  const [manualCompany, setManualCompany] = useState('');
+  const [manualCity, setManualCity] = useState('');
+  const [parsingUrl, setParsingUrl] = useState(false);
+
+  const [outreachLead, setOutreachLead] = useState<LeadProspect | null>(null);
+  const [outreachTab, setOutreachTab] = useState<'wa_short' | 'wa_price' | 'email'>('wa_short');
+  const [customMsg, setCustomMsg] = useState('');
+  const [customSubject, setCustomSubject] = useState('');
+
+  const [editingLead, setEditingLead] = useState<LeadProspect | null>(null);
+  const [editForm, setEditForm] = useState({ whatsapp: '', phone: '', emails: '', notes: '' });
+
+  // Products for live price comparison copy
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+
+  const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
+    setToast({ type, text });
+    setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 4500);
+  };
+
+  const activePreset = useMemo(
+    () => presets.find((p) => p.code === countryCode) || presets[0],
+    [presets, countryCode]
+  );
+
+  const loadConfig = async () => {
+    try {
+      const cfg = await api.getLeadsConfig();
+      setConfigured(cfg.configured);
+      setMaskedKey(cfg.masked_key);
+      setCreditsUsed(cfg.total_credits_used);
+      setPresets(cfg.country_presets || []);
+      setRecentLogs(cfg.recent_logs || []);
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadLeads = async (overrides?: {
+    country?: string;
+    grade?: string;
+    contact?: string;
+    status?: string;
+    q?: string;
+  }) => {
+    setLoadingList(true);
+    try {
+      const res = await api.getLeads({
+        country: overrides?.country ?? filterCountry,
+        grade: overrides?.grade ?? filterGrade,
+        contact: overrides?.contact ?? filterContact,
+        status: overrides?.status ?? filterStatus,
+        q: overrides?.q ?? searchQ,
+      });
+      setItems(res.items || []);
+      if (res.stats) setStats(res.stats);
+      setCountries(res.countries || []);
+    } catch (err: any) {
+      showToast(err?.message || '加载线索列表失败', 'err');
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  useEffect(() => {
+    loadConfig();
+    loadLeads();
+    api.getProducts().then((p) => setCatalogProducts(p || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadLeads();
+  }, [filterCountry, filterGrade, filterContact, filterStatus]);
+
+  const handleSelectCountry = (code: string) => {
+    setCountryCode(code);
+    const p = presets.find((x) => x.code === code);
+    if (p) {
+      setCity(p.cities[0] || '');
+      setKeyword(p.default_maps_keywords[0] || 'diesel generator supplier');
+    }
+  };
+
+  const handleRunSearch = async () => {
+    if (!configured) {
+      setConfigOpen(true);
+      showToast('请先配置免费的 Serper.dev API Key（注册即送 2,500 次额度）', 'err');
+      return;
+    }
+    if (!keyword.trim()) {
+      showToast('请输入搜索关键词', 'err');
+      return;
+    }
+    setSearching(true);
+    try {
+      const res = await api.searchLeads({
+        country_code: countryCode,
+        city,
+        keyword: keyword.trim(),
+        engine,
+        auto_enrich: autoEnrich,
+      });
+      showToast(
+        `搜客完成！原始命中 ${res.raw_count} 条 → 新增 ${res.new_count} 家、合并更新 ${res.updated_count} 家、深挖官网 ${res.enriched_count} 家（消耗 ${res.credits_used} 额度）`
+      );
+      setFilterCountry(countryCode);
+      await Promise.all([loadConfig(), loadLeads({ country: countryCode })]);
+    } catch (err: any) {
+      showToast(err?.message || '搜索失败', 'err');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSaveKey = async () => {
+    setSavingKey(true);
+    setKeyTestMsg('');
+    try {
+      const res = await api.saveLeadsConfig(apiKeyInput.trim());
+      setConfigured(res.configured);
+      setMaskedKey(res.masked_key);
+      setApiKeyInput('');
+      showToast(res.configured ? 'Serper API Key 已保存，现在可以直接一键搜客！' : 'API Key 已清空');
+      if (res.configured) setConfigOpen(false);
+    } catch (err: any) {
+      showToast(err?.message || '保存失败', 'err');
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
+  const handleTestKey = async () => {
+    setTestingKey(true);
+    setKeyTestMsg('');
+    try {
+      const res = await api.testLeadsKey(apiKeyInput.trim() || undefined);
+      setKeyTestMsg(`✓ ${res.message}`);
+    } catch (err: any) {
+      setKeyTestMsg(`✕ ${err?.message || '连接失败'}`);
+    } finally {
+      setTestingKey(false);
+    }
+  };
+
+  const handleParseUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualUrl.trim()) return;
+    setParsingUrl(true);
+    try {
+      const res = await api.parseLeadUrl({
+        url: manualUrl.trim(),
+        country_code: countryCode,
+        city: manualCity.trim() || city,
+        company_name: manualCompany.trim(),
+      });
+      showToast(`解析完成：${res.lead?.company_name || ''}（已自动提取联系方式并入线索池）`);
+      setManualUrl('');
+      setManualCompany('');
+      setManualCity('');
+      setParseUrlOpen(false);
+      await loadLeads();
+    } catch (err: any) {
+      showToast(err?.message || '解析官网失败', 'err');
+    } finally {
+      setParsingUrl(false);
+    }
+  };
+
+  const handleBatchEnrich = async (ids?: number[]) => {
+    setEnriching(true);
+    try {
+      const res = await api.enrichLeads({
+        ids: ids && ids.length ? ids : undefined,
+        country_code: filterCountry !== 'ALL' ? filterCountry : undefined,
+      });
+      if (res.processed === 0) {
+        showToast('当前没有待深挖的官网线索');
+      } else {
+        showToast(`官网深挖完成：处理 ${res.processed} 家，成功提取 ${res.enriched} 家（失败/超时 ${res.failed} 家）`);
+      }
+      await loadLeads();
+    } catch (err: any) {
+      showToast(err?.message || '深挖失败', 'err');
+    } finally {
+      setEnriching(false);
+    }
+  };
+
+  const handleEnrichOne = async (id: number) => {
+    setEnrichingId(id);
+    try {
+      await api.enrichLeads({ ids: [id] });
+      showToast('已重新抓取该经销商官网联系方式');
+      await loadLeads();
+    } catch (err: any) {
+      showToast(err?.message || '抓取失败', 'err');
+    } finally {
+      setEnrichingId(null);
+    }
+  };
+
+  const handleImportOne = async (lead: LeadProspect) => {
+    try {
+      const res = await api.importLeadToCrm(lead.id);
+      showToast(res.existed ? `「${lead.company_name}」已在 CRM 客户库中，已自动关联` : `已导入海外客户 CRM：${lead.company_name}`);
+      await loadLeads();
+    } catch (err: any) {
+      showToast(err?.message || '导入失败', 'err');
+    }
+  };
+
+  const handleBatchImport = async () => {
+    const ids = Array.from(selectedIds);
+    if (!ids.length) {
+      showToast('请先勾选要导入 CRM 的经销商', 'err');
+      return;
+    }
+    try {
+      const res = await api.batchImportLeadsToCrm(ids);
+      showToast(`批量导入完成：新入 CRM ${res.created} 家，已存在跳过 ${res.existed} 家`);
+      setSelectedIds(new Set());
+      await loadLeads();
+    } catch (err: any) {
+      showToast(err?.message || '批量导入失败', 'err');
+    }
+  };
+
+  const handleStatusChange = async (lead: LeadProspect, nextStatus: string) => {
+    try {
+      const updated = await api.updateLead(lead.id, { outreach_status: nextStatus });
+      setItems((prev) => prev.map((x) => (x.id === lead.id ? updated : x)));
+    } catch (err: any) {
+      showToast(err?.message || '更新状态失败', 'err');
+    }
+  };
+
+  const handleDelete = async (lead: LeadProspect) => {
+    if (!confirm(`确认删除线索「${lead.company_name}」？`)) return;
+    try {
+      await api.deleteLead(lead.id);
+      setItems((prev) => prev.filter((x) => x.id !== lead.id));
+      selectedIds.delete(lead.id);
+      setSelectedIds(new Set(selectedIds));
+    } catch (err: any) {
+      showToast(err?.message || '删除失败', 'err');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const ids = Array.from(selectedIds);
+      const res = await api.exportLeadsExcel({
+        ids: ids.length ? ids : undefined,
+        country: filterCountry,
+      });
+      showToast(`已导出 Excel：${res.filename}`);
+    } catch (err: any) {
+      showToast(err?.message || '导出失败', 'err');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const openOutreach = (lead: LeadProspect, tab: 'wa_short' | 'wa_price' | 'email') => {
+    const preset = presets.find((p) => p.code === lead.country_code);
+    const tpl = buildOutreachTemplates(lead, preset, catalogProducts);
+    setOutreachLead(lead);
+    setOutreachTab(tab);
+    setCustomSubject(tpl.emailSubject);
+    setCustomMsg(tab === 'wa_short' ? tpl.waShort : tab === 'wa_price' ? tpl.waPriceCompare : tpl.emailBody);
+  };
+
+  const switchOutreachTab = (tab: 'wa_short' | 'wa_price' | 'email') => {
+    if (!outreachLead) return;
+    const preset = presets.find((p) => p.code === outreachLead.country_code);
+    const tpl = buildOutreachTemplates(outreachLead, preset, catalogProducts);
+    setOutreachTab(tab);
+    setCustomSubject(tpl.emailSubject);
+    setCustomMsg(tab === 'wa_short' ? tpl.waShort : tab === 'wa_price' ? tpl.waPriceCompare : tpl.emailBody);
+  };
+
+  const handleCopy = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((c) => (c === key ? '' : c)), 1800);
+    } catch {
+      showToast('复制失败，请手动选中复制', 'err');
+    }
+  };
+
+  const openEditModal = (lead: LeadProspect) => {
+    setEditingLead(lead);
+    setEditForm({
+      whatsapp: lead.whatsapp || '',
+      phone: lead.phone || '',
+      emails: lead.emails || '',
+      notes: lead.notes || '',
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLead) return;
+    try {
+      const updated = await api.updateLead(editingLead.id, editForm);
+      setItems((prev) => prev.map((x) => (x.id === editingLead.id ? updated : x)));
+      setEditingLead(null);
+      showToast('联系方式与备注已保存');
+    } catch (err: any) {
+      showToast(err?.message || '保存失败', 'err');
+    }
+  };
+
+  const toggleAllVisible = () => {
+    if (selectedIds.size === items.length && items.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((x) => x.id)));
+    }
+  };
+
+  const toggleOne = (id: number) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+            <Radar className="w-6 h-6 text-blue-600" />
+            海外找客 · 全球发电机经销商主动开发
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            通过正规 Google 地图 + 搜索双引擎挖掘海外本土经销商 → 自动抓官网提取 WhatsApp &amp; 邮箱 → 生成价格对比开发信 → 一键入 CRM
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setConfigOpen(true)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+              configured
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                : 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 animate-pulse'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            {configured ? `Serper API 已就绪 · 已用 ${creditsUsed} 次` : '配置免费 Serper API Key'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setParseUrlOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+            title="无需 API Key，粘贴任意经销商官网即可免费提取 WhatsApp 与邮箱"
+          >
+            <Link2 className="w-3.5 h-3.5 text-indigo-600" />
+            手动解析官网
+          </button>
+          <button
+            type="button"
+            disabled={exporting || items.length === 0}
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {exporting ? '导出中...' : selectedIds.size > 0 ? `导出已选 (${selectedIds.size})` : '导出 Excel 线索表'}
+          </button>
+        </div>
+      </div>
+
+      {/* Toast */}
+      {toast && (
+        <div
+          className={`px-4 py-2.5 rounded-xl text-sm font-medium border flex items-center justify-between gap-2 ${
+            toast.type === 'ok'
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              : 'bg-red-50 text-red-700 border-red-200'
+          }`}
+        >
+          <span>{toast.text}</span>
+          <button type="button" onClick={() => setToast(null)} className="opacity-60 hover:opacity-100 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Setup Banner if no API Key yet */}
+      {!configured && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900 space-y-1">
+            <div className="font-bold text-sm flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-600" />
+              还差 1 步即可一键全自动搜加纳经销商（2 分钟免费开通，免绑信用卡）
+            </div>
+            <p className="text-amber-800">
+              1. 打开{' '}
+              <a
+                href="https://serper.dev/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-blue-700"
+              >
+                serper.dev
+              </a>{' '}
+              用邮箱免费注册（直接送 <strong>2,500 次</strong> Google 搜索 + Maps 额度） → 2. 复制页面上的 API Key → 3. 点右侧按钮粘贴保存即可永久使用。
+            </p>
+            <p className="text-amber-700">
+              提示：就算还没配 Key，现在也可以直接点右上角 <b>「手动解析官网」</b> 粘贴任意加纳经销商网址免费提取邮箱和 WhatsApp。
+            </p>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setConfigOpen(true)}
+              className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+            >
+              立即填入 API Key →
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Search Workbench */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+          {/* Country */}
+          <div className="md:col-span-3">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">1. 目标国家 / 市场</label>
+            <select
+              value={countryCode}
+              onChange={(e) => handleSelectCountry(e.target.value)}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white font-medium text-slate-900"
+            >
+              {presets.map((p) => (
+                <option key={p.code} value={p.code}>
+                  {p.name_cn} {p.name_en} (+{p.calling_code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* City */}
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">2. 目标城市（选填）</label>
+            <input
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="如 Accra / Tema"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          {/* Keyword */}
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">3. 行业关键词 / Google 精准语法</label>
+            <input
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRunSearch();
+              }}
+              placeholder="如 diesel generator supplier"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          {/* Engine & Button */}
+          <div className="md:col-span-3 flex flex-col justify-end">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">4. 搜索引擎模式</label>
+            <div className="flex gap-2">
+              <select
+                value={engine}
+                onChange={(e) => setEngine(e.target.value as 'both' | 'maps' | 'search')}
+                className="flex-1 min-w-0 border border-slate-200 rounded-lg px-2 py-2 text-xs bg-white font-medium"
+              >
+                <option value="both">地图+搜索双引擎 (2次)</option>
+                <option value="maps">仅 Google 地图门店 (1次)</option>
+                <option value="search">仅 Google 精准搜索 (1次)</option>
+              </select>
+              <button
+                type="button"
+                disabled={searching}
+                onClick={handleRunSearch}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer shrink-0"
+              >
+                {searching ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                {searching ? '挖掘中...' : '一键搜客'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick City & Keyword Chips */}
+        {activePreset && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-slate-400 font-medium">常用城市:</span>
+              <button
+                type="button"
+                onClick={() => setCity('')}
+                className={`px-2 py-0.5 rounded-full border cursor-pointer ${
+                  city === '' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                全{activePreset.name_cn}
+              </button>
+              {activePreset.cities.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCity(c)}
+                  className={`px-2 py-0.5 rounded-full border cursor-pointer ${
+                    city === c ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+              <span className="text-slate-300 mx-1">|</span>
+              <span className="text-slate-400 font-medium">高命中词:</span>
+              {activePreset.default_maps_keywords.map((kw) => (
+                <button
+                  key={kw}
+                  type="button"
+                  onClick={() => {
+                    setKeyword(kw);
+                    if (engine === 'search') setEngine('both');
+                  }}
+                  className={`px-2 py-0.5 rounded-full border cursor-pointer ${
+                    keyword === kw ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-indigo-50/60 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                  }`}
+                >
+                  {kw}
+                </button>
+              ))}
+              {activePreset.default_web_queries.slice(0, 2).map((wq, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    setKeyword(wq);
+                    setEngine('search');
+                  }}
+                  className={`px-2 py-0.5 rounded-full border cursor-pointer ${
+                    keyword === wq ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                  title={wq}
+                >
+                  {i === 0 ? `搜 +${activePreset.calling_code} WhatsApp` : `搜 ${activePreset.domain_tld} 官网`}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={autoEnrich}
+                onChange={(e) => setAutoEnrich(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              搜完自动深挖前 12 家官网提取邮箱与 WhatsApp
+            </label>
+          </div>
+        )}
+
+        <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            <strong>安全开发防封提示：</strong>系统自动帮您筛出本土真实经销商、整理 WhatsApp/邮箱并按对方主营品牌生成报价对比话术；请点击右侧按钮逐条人工发送，
+            <b>切勿用外挂自动群发</b>，新号每天发 15–30 位精准 A 级客户最安全且回复率最高。
+          </span>
+        </div>
+      </div>
+
+      {/* Stats Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {[
+          { label: '线索池总计', val: stats.total || 0, cls: 'text-slate-900' },
+          { label: 'A 级重点经销商', val: stats.grade_a || 0, cls: 'text-emerald-700' },
+          { label: '已获 WhatsApp', val: stats.with_whatsapp || 0, cls: 'text-green-700' },
+          { label: '已获公开邮箱', val: stats.with_email || 0, cls: 'text-blue-700' },
+          { label: '已联系 / 跟进中', val: stats.contacted || 0, cls: 'text-amber-700' },
+          { label: '已导入 CRM', val: stats.in_crm || 0, cls: 'text-indigo-700' },
+        ].map((s) => (
+          <div key={s.label} className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 shadow-xs">
+            <div className="text-[11px] text-slate-500">{s.label}</div>
+            <div className={`text-xl font-bold mt-0.5 ${s.cls}`}>{s.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters + Batch Actions */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') loadLeads();
+                }}
+                placeholder="搜公司名 / 城市 / WhatsApp / 品牌..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg"
+              />
+            </div>
+
+            <select
+              value={filterCountry}
+              onChange={(e) => setFilterCountry(e.target.value)}
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="ALL">全部国家</option>
+              {countries.map((c) => (
+                <option key={c.country_code} value={c.country_code}>
+                  {c.country_name} ({c.cnt})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterGrade}
+              onChange={(e) => setFilterGrade(e.target.value)}
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="ALL">全部等级</option>
+              <option value="A">A 级重点开发</option>
+              <option value="B">B 级可跟进</option>
+              <option value="C">C 级待核实</option>
+            </select>
+
+            <select
+              value={filterContact}
+              onChange={(e) => setFilterContact(e.target.value)}
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="ALL">全部联系方式</option>
+              <option value="whatsapp">有 WhatsApp</option>
+              <option value="email">有公开邮箱</option>
+              <option value="both">WhatsApp + 邮箱齐全</option>
+              <option value="pending_enrich">待深挖官网 ({stats.pending_enrich || 0})</option>
+            </select>
+
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="ALL">全部开发状态</option>
+              {OUTREACH_STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => loadLeads()}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              筛选
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={enriching}
+              onClick={() => handleBatchEnrich(selectedIds.size ? Array.from(selectedIds) : undefined)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${enriching ? 'animate-spin' : ''}`} />
+              {enriching
+                ? '深挖官网中...'
+                : selectedIds.size > 0
+                ? `深挖已选官网 (${selectedIds.size})`
+                : '批量深挖未解析官网'}
+            </button>
+            <button
+              type="button"
+              disabled={selectedIds.size === 0}
+              onClick={handleBatchImport}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              批量导入 CRM {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
+            </button>
+            {onGoCustomers && (
+              <button
+                type="button"
+                onClick={onGoCustomers}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                去客户 CRM →
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Leads Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-y border-slate-200 text-slate-500">
+                <th className="py-2.5 px-2 w-8">
+                  <input
+                    type="checkbox"
+                    checked={items.length > 0 && selectedIds.size === items.length}
+                    onChange={toggleAllVisible}
+                  />
+                </th>
+                <th className="py-2.5 px-2 w-16">等级</th>
+                <th className="py-2.5 px-2 min-w-[220px]">经销商 / 官网 / 主营品牌</th>
+                <th className="py-2.5 px-2 min-w-[190px]">WhatsApp &amp; 电话</th>
+                <th className="py-2.5 px-2 min-w-[190px]">公开邮箱</th>
+                <th className="py-2.5 px-2 w-28">跟进状态</th>
+                <th className="py-2.5 px-2 w-60 text-right">主动开发操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loadingList ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    加载线索池中...
+                  </td>
+                </tr>
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400 space-y-2">
+                    <div className="text-sm font-medium text-slate-500">当前筛选条件下暂无线索</div>
+                    <div className="text-xs">
+                      选择上方「加纳 Ghana」+ 关键词点 <b>「一键搜客」</b>，或点右上角 <b>「手动解析官网」</b> 立即开始积累本地经销商名单。
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                items.map((lead) => {
+                  const gradeCls =
+                    lead.quality_grade === 'A'
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                      : lead.quality_grade === 'B'
+                      ? 'bg-amber-100 text-amber-800 border-amber-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200';
+                  const brands = String(lead.brands_detected || '')
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const emails = String(lead.emails || '')
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const waDigits = cleanWaDigits(lead.whatsapp);
+
+                  return (
+                    <tr key={lead.id} className="hover:bg-slate-50/70 align-top">
+                      <td className="py-3 px-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(lead.id)}
+                          onChange={() => toggleOne(lead.id)}
+                        />
+                      </td>
+                      <td className="py-3 px-2">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-bold border ${gradeCls}`}>
+                          {lead.quality_grade} · {lead.quality_score}
+                        </span>
+                        <div className="text-[10px] text-slate-400 mt-1">
+                          {lead.source_type === 'maps'
+                            ? 'Google 地图'
+                            : lead.source_type === 'search'
+                            ? 'Google 搜索'
+                            : lead.source_type === 'maps+search'
+                            ? '地图+搜索'
+                            : '手动解析'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 space-y-1">
+                        <div className="font-bold text-slate-900 text-[13px] flex flex-wrap items-center gap-1.5">
+                          <span>{lead.company_name}</span>
+                          {lead.rating > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                              <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
+                              {lead.rating} ({lead.review_count})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                          <span className="inline-flex items-center gap-0.5">
+                            <MapPin className="w-3 h-3 text-slate-400" />
+                            {lead.country_name}
+                            {lead.city ? ` · ${lead.city}` : ''}
+                          </span>
+                          {lead.website && (
+                            <a
+                              href={lead.website}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-0.5 text-blue-600 hover:underline max-w-[220px] truncate"
+                            >
+                              <Globe className="w-3 h-3 shrink-0" />
+                              {lead.domain || lead.website}
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
+                          )}
+                        </div>
+                        {brands.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {brands.slice(0, 5).map((b) => (
+                              <span
+                                key={b}
+                                className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-medium"
+                              >
+                                {b}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {lead.address && (
+                          <div className="text-[11px] text-slate-400 line-clamp-1" title={lead.address}>
+                            {lead.address}
+                          </div>
+                        )}
+                        {lead.notes && (
+                          <div className="text-[11px] text-amber-700 bg-amber-50/70 px-1.5 py-0.5 rounded">
+                            备注：{lead.notes}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* WhatsApp & Phone */}
+                      <td className="py-3 px-2 space-y-1">
+                        {lead.whatsapp ? (
+                          <div className="flex items-center gap-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-green-50 border border-green-200 text-green-800 font-mono font-semibold">
+                              <MessageCircle className="w-3 h-3 text-green-600" />
+                              {lead.whatsapp}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(lead.whatsapp, `wa-${lead.id}`)}
+                              className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              title="复制 WhatsApp"
+                            >
+                              {copiedKey === `wa-${lead.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-slate-400 text-[11px]">未检出 WhatsApp</div>
+                        )}
+                        {lead.phone && lead.phone !== lead.whatsapp && (
+                          <div className="text-[11px] text-slate-600 font-mono">Tel: {lead.phone}</div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(lead)}
+                          className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 hover:text-blue-600 cursor-pointer"
+                        >
+                          <Pencil className="w-2.5 h-2.5" /> 补录号码/备注
+                        </button>
+                      </td>
+
+                      {/* Emails */}
+                      <td className="py-3 px-2 space-y-1">
+                        {emails.length > 0 ? (
+                          emails.slice(0, 2).map((em) => (
+                            <div key={em} className="flex items-center gap-1">
+                              <span className="font-mono text-[11px] text-slate-800 truncate max-w-[175px]" title={em}>
+                                {em}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(em, `em-${lead.id}-${em}`)}
+                                className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                                title="复制邮箱"
+                              >
+                                {copiedKey === `em-${lead.id}-${em}` ? (
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-slate-400 text-[11px]">
+                            {lead.enrich_status === 'pending' && lead.website
+                              ? '待深挖官网'
+                              : lead.enrich_status === 'failed'
+                              ? '官网访问超时'
+                              : '暂无公开邮箱'}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Outreach Status */}
+                      <td className="py-3 px-2">
+                        <select
+                          value={lead.outreach_status}
+                          onChange={(e) => handleStatusChange(lead, e.target.value)}
+                          className="w-full border border-slate-200 rounded-md px-1.5 py-1 text-[11px] bg-white font-medium"
+                        >
+                          {OUTREACH_STATUS_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        {lead.crm_customer_id && (
+                          <div className="mt-1 inline-flex items-center gap-0.5 text-[10px] text-emerald-700 font-semibold">
+                            <CheckCircle2 className="w-3 h-3" /> 已入 CRM
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3 px-2 text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openOutreach(lead, 'wa_short')}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                              waDigits
+                                ? 'bg-green-600 hover:bg-green-700 text-white'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            }`}
+                            title="生成定制英文报价对比话术并一键打开 WhatsApp"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            发 WA 话术
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openOutreach(lead, 'email')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 cursor-pointer"
+                            title="生成开发信与报价对比邮件"
+                          >
+                            <Mail className="w-3 h-3" />
+                            发邮件
+                          </button>
+                          {!lead.crm_customer_id && (
+                            <button
+                              type="button"
+                              onClick={() => handleImportOne(lead)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer"
+                              title="自动去重并导入海外客户 CRM"
+                            >
+                              <UserPlus className="w-3 h-3" />
+                              入 CRM
+                            </button>
+                          )}
+                          {lead.website && (
+                            <button
+                              type="button"
+                              disabled={enrichingId === lead.id}
+                              onClick={() => handleEnrichOne(lead.id)}
+                              className="p-1 rounded-md border border-slate-200 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 cursor-pointer disabled:opacity-50"
+                              title="重新抓取官网提取最新邮箱与 WhatsApp"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${enrichingId === lead.id ? 'animate-spin' : ''}`} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(lead)}
+                            className="p-1 rounded-md border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="删除该线索"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Recent Search History */}
+      {recentLogs.length > 0 && (
+        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-xs font-semibold text-slate-600 mb-2">最近搜客记录（累计消耗 Serper 额度：{creditsUsed} 次）</div>
+          <div className="flex flex-wrap gap-2">
+            {recentLogs.slice(0, 8).map((log) => (
+              <div
+                key={log.id}
+                className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-600"
+              >
+                <b>{log.country_code}</b> {log.city ? `· ${log.city}` : ''} · {log.query} → 入库 <b>{log.saved_count}</b> 家
+                <span className="text-slate-400 ml-1">({log.created_at.slice(5, 16)})</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 1: Serper API Key Config */}
+      {configOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setConfigOpen(false)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-blue-600" />
+                配置 Serper.dev 正规谷歌搜索 API Key
+              </h3>
+              <button type="button" onClick={() => setConfigOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 bg-blue-50/70 border border-blue-100 rounded-xl p-3 space-y-1.5 leading-relaxed">
+              <div className="font-semibold text-blue-900">2 分钟免费开通步骤（免绑信用卡，送 2,500 次额度）：</div>
+              <div>
+                1. 打开{' '}
+                <a href="https://serper.dev/" target="_blank" rel="noopener noreferrer" className="underline text-blue-700 font-semibold">
+                  https://serper.dev/
+                </a>{' '}
+                点击 <b>Sign Up</b>（支持 Google 账号或任意邮箱一键注册）。
+              </div>
+              <div>2. 登录后在左侧菜单点 <b>API Key</b>，复制那串 40 位字符的 Key。</div>
+              <div>3. 粘贴到下方输入框点「测试连通性」→「保存」即可；仅管理员可见和修改，后端安全存储。</div>
+            </div>
+            {maskedKey && (
+              <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                当前已保存 Key：<span className="font-mono font-bold">{maskedKey}</span>（已累计调用 {creditsUsed} 次）
+              </div>
+            )}
+            {isAdmin ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Serper API Key</label>
+                  <input
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => setApiKeyInput(e.target.value)}
+                    placeholder="粘贴你的 Serper API Key（如 8f3a...）"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                {keyTestMsg && (
+                  <div className={`text-xs font-medium ${keyTestMsg.startsWith('✓') ? 'text-emerald-700' : 'text-red-600'}`}>
+                    {keyTestMsg}
+                  </div>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={testingKey}
+                    onClick={handleTestKey}
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {testingKey ? '测试中...' : '测试连通性'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingKey || !apiKeyInput.trim()}
+                    onClick={handleSaveKey}
+                    className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingKey ? '保存中...' : '保存 API Key'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs text-amber-700 bg-amber-50 p-3 rounded-lg">
+                API Key 需由管理员（admin）账号配置，配置后全体业务员均可直接使用找客功能。
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Free Manual Website Parser */}
+      {parseUrlOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setParseUrlOpen(false)}>
+          <form onSubmit={handleParseUrl} className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3.5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-bold text-slate-900 flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-indigo-600" />
+                手动粘贴经销商官网（免费自动提取联系方式）
+              </h3>
+              <button type="button" onClick={() => setParseUrlOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              你在谷歌、Jiji 或 Facebook 看到任意加纳/海外发电机经销商网站，直接粘贴网址进来，系统自动读取首页和 Contact 页提取 WhatsApp、邮箱和在售品牌并存入线索池。
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">经销商官网 URL *</label>
+              <input
+                required
+                value={manualUrl}
+                onChange={(e) => setManualUrl(e.target.value)}
+                placeholder="https://example.com.gh"
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">公司名称（留空自动识别）</label>
+                <input
+                  value={manualCompany}
+                  onChange={(e) => setManualCompany(e.target.value)}
+                  placeholder="可选"
+                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">城市</label>
+                <input
+                  value={manualCity}
+                  onChange={(e) => setManualCity(e.target.value)}
+                  placeholder={city || 'Accra'}
+                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setParseUrlOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs text-slate-600 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={parsingUrl}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {parsingUrl ? '解析抓取中...' : '立即解析并入库'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal 3: Smart WhatsApp / Email Price-Comparison Outreach */}
+      {outreachLead && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setOutreachLead(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3 gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">
+                  主动破冰 &amp; 报价对比话术 — {outreachLead.company_name}
+                </h3>
+                <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-3">
+                  <span>国家/城市：{outreachLead.country_name} {outreachLead.city}</span>
+                  {outreachLead.whatsapp && <span className="text-green-700 font-mono">WA: {outreachLead.whatsapp}</span>}
+                  {outreachLead.emails && <span className="text-blue-700 font-mono">{outreachLead.emails.split(',')[0]}</span>}
+                </div>
+              </div>
+              <button type="button" onClick={() => setOutreachLead(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'wa_short' as const, label: 'WhatsApp 轻量破冰（推荐首选 · 不像广告）' },
+                { id: 'wa_price' as const, label: 'WhatsApp 带实时工厂参考价对比版' },
+                { id: 'email' as const, label: '正式英文合作开发邮件 (Email)' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => switchOutreachTab(t.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    outreachTab === t.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {outreachTab === 'email' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">邮件主题 (Subject)</label>
+                <div className="flex gap-2">
+                  <input
+                    value={customSubject}
+                    onChange={(e) => setCustomSubject(e.target.value)}
+                    className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(customSubject, 'sub')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    {copiedKey === 'sub' ? '已复制 ✓' : '复制主题'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                英文话术正文（可直接微调后发送）
+              </label>
+              <textarea
+                rows={11}
+                value={customMsg}
+                onChange={(e) => setCustomMsg(e.target.value)}
+                className="w-full border border-slate-200 rounded-xl p-3 text-xs leading-relaxed font-sans"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(customMsg, 'body')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {copiedKey === 'body' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedKey === 'body' ? '已复制正文' : '复制话术'}
+                </button>
+                {onGoExcelQuote && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOutreachLead(null);
+                      onGoExcelQuote();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-xs font-semibold cursor-pointer"
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    去做多功率 Excel 报价对比表 →
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {outreachTab !== 'email' ? (
+                  cleanWaDigits(outreachLead.whatsapp) ? (
+                    <a
+                      href={`https://wa.me/${cleanWaDigits(outreachLead.whatsapp)}?text=${encodeURIComponent(customMsg)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        if (outreachLead.outreach_status === 'new') {
+                          handleStatusChange(outreachLead, 'contacted');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-semibold"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      打开 WhatsApp 发送并标为「已发」→
+                    </a>
+                  ) : (
+                    <span className="text-xs text-amber-700 self-center">该线索暂无 WhatsApp 号，可复制话术或先点「补录号码」</span>
+                  )
+                ) : outreachLead.emails ? (
+                  <a
+                    href={`mailto:${encodeURIComponent(outreachLead.emails.split(',')[0].trim())}?subject=${encodeURIComponent(customSubject)}&body=${encodeURIComponent(customMsg)}`}
+                    onClick={() => {
+                      if (outreachLead.outreach_status === 'new') {
+                        handleStatusChange(outreachLead, 'contacted');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                  >
+                    <Mail className="w-4 h-4" />
+                    调用邮箱客户端发送并标为「已发」→
+                  </a>
+                ) : (
+                  <span className="text-xs text-amber-700 self-center">该线索暂无邮箱，可先复制话术备用</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Quick Edit Contact & Notes */}
+      {editingLead && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setEditingLead(null)}>
+          <form onSubmit={handleSaveEdit} className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-bold text-slate-900 text-sm">补录联系方式与备注 — {editingLead.company_name}</h3>
+              <button type="button" onClick={() => setEditingLead(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">WhatsApp（支持填 024... 或 +233... 自动标准化）</label>
+              <input
+                value={editForm.whatsapp}
+                onChange={(e) => setEditForm({ ...editForm, whatsapp: e.target.value })}
+                placeholder="+233244123456"
+                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">联系电话</label>
+              <input
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">邮箱（多个用英文逗号隔开）</label>
+              <input
+                value={editForm.emails}
+                onChange={(e) => setEditForm({ ...editForm, emails: e.target.value })}
+                placeholder="sales@company.com.gh"
+                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">跟进备注</label>
+              <textarea
+                rows={3}
+                value={editForm.notes}
+                onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                placeholder="如：主要做 100-300kVA 静音康明斯，已发 EXW/CIF Tema 报价表..."
+                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingLead(null)}
+                className="px-3.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                保存修改
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

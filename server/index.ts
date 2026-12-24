@@ -8,6 +8,7 @@ import { hashPassword, normalizeRole, parseCookie, signToken, verifyPassword, ve
 import { getKbVisibleCount, registerKbRoutes } from './kb.js';
 import { registerSiteSyncRoutes } from './site_sync.js';
 import { registerExcelQuoteRoutes } from './excel_quote.js';
+import { registerLeadFinderRoutes } from './lead_finder.js';
 
 declare global {
   namespace Express {
@@ -428,11 +429,12 @@ function getSystemDefaultMarkupPct(): number {
 // Company profile
 app.get('/api/company', (req, res) => {
   const row = (db.prepare('SELECT * FROM company_profile WHERE id = 1').get() || {}) as Record<string, any>;
+  const { serper_api_key: _sk, ...publicRow } = row;
   if (!isAdmin(req)) {
-    const { default_markup_pct: _dm, ...safeRow } = row;
+    const { default_markup_pct: _dm, ...safeRow } = publicRow;
     return res.json(safeRow);
   }
-  res.json({ ...row, default_markup_pct: getSystemDefaultMarkupPct() });
+  res.json({ ...publicRow, default_markup_pct: getSystemDefaultMarkupPct() });
 });
 
 app.put('/api/company', requireAdmin, (req, res) => {
@@ -1185,6 +1187,7 @@ app.delete('/api/orders/:id/attachments/:attId', requireSalesOrAdmin, (req, res)
 
 // Unified Portal & Login pages (used when mounted behind Nginx at /, /login, /kb)
 registerExcelQuoteRoutes(app, requireSalesOrAdmin, isAdmin);
+registerLeadFinderRoutes(app, requireSalesOrAdmin, requireAdmin, isAdmin);
 const portalDir = path.resolve(process.cwd(), 'portal');
 app.get('/login', (_req, res) => {
   const f = path.join(portalDir, 'login.html');

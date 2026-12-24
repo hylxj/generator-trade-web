@@ -223,6 +223,65 @@ export interface OrderAttachment {
   created_at: string;
 }
 
+export interface LeadCountryPreset {
+  code: string;
+  gl: string;
+  name_cn: string;
+  name_en: string;
+  calling_code: string;
+  mobile_prefixes: string[];
+  cities: string[];
+  port_of_discharge: string;
+  domain_tld: string;
+  default_maps_keywords: string[];
+  default_web_queries: string[];
+}
+
+export interface LeadProspect {
+  id: number;
+  dedup_key: string;
+  company_name: string;
+  country_code: string;
+  country_name: string;
+  city: string;
+  address: string;
+  website: string;
+  domain: string;
+  phone: string;
+  whatsapp: string;
+  emails: string;
+  brands_detected: string;
+  category: string;
+  rating: number;
+  review_count: number;
+  source_type: string;
+  source_query: string;
+  source_url: string;
+  snippet: string;
+  quality_grade: 'A' | 'B' | 'C' | string;
+  quality_score: number;
+  enrich_status: 'pending' | 'done' | 'failed' | 'skipped' | string;
+  outreach_status: 'new' | 'contacted' | 'replied' | 'qualified' | 'ignored' | string;
+  contacted_at: string;
+  crm_customer_id: number | null;
+  notes: string;
+  owner_id: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeadSearchLog {
+  id: number;
+  country_code: string;
+  city: string;
+  query: string;
+  engine: string;
+  credits_used: number;
+  raw_count: number;
+  saved_count: number;
+  created_at: string;
+}
+
 export interface DashboardData {
   customerCount: number;
   productCount: number;

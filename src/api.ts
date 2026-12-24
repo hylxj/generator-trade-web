@@ -1,4 +1,4 @@
-import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, Order, OrderAttachment, OrderPayment, Product } from './types';
+import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, LeadCountryPreset, LeadProspect, LeadSearchLog, Order, OrderAttachment, OrderPayment, Product } from './types';
 
 const TOKEN_KEY = 'gentrade_auth_token';
 const API_BASE = typeof window !== 'undefined' && window.location.pathname.startsWith('/erp') ? '/erp' : '';
@@ -264,5 +264,122 @@ export const api = {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  },
+
+  // Overseas Dealer / Distributor Lead Finder (Serper Google Maps + Search + Website Contact Extractor)
+  getLeadsConfig: () =>
+    request<{
+      configured: boolean;
+      masked_key: string;
+      total_credits_used: number;
+      country_presets: LeadCountryPreset[];
+      recent_logs: LeadSearchLog[];
+    }>('/api/leads/config'),
+  saveLeadsConfig: (serper_api_key: string) =>
+    request<{ ok: boolean; configured: boolean; masked_key: string }>('/api/leads/config', {
+      method: 'PUT',
+      body: JSON.stringify({ serper_api_key }),
+    }),
+  testLeadsKey: (serper_api_key?: string) =>
+    request<{ ok: boolean; sample_count: number; message: string }>('/api/leads/test-key', {
+      method: 'POST',
+      body: JSON.stringify({ serper_api_key }),
+    }),
+  getLeads: (params?: { country?: string; grade?: string; status?: string; contact?: string; q?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.country && params.country !== 'ALL') sp.set('country', params.country);
+    if (params?.grade && params.grade !== 'ALL') sp.set('grade', params.grade);
+    if (params?.status && params.status !== 'ALL') sp.set('status', params.status);
+    if (params?.contact && params.contact !== 'ALL') sp.set('contact', params.contact);
+    if (params?.q?.trim()) sp.set('q', params.q.trim());
+    const qs = sp.toString();
+    return request<{
+      items: LeadProspect[];
+      stats: {
+        total: number;
+        grade_a: number;
+        with_whatsapp: number;
+        with_email: number;
+        in_crm: number;
+        contacted: number;
+        pending_enrich: number;
+      };
+      countries: { country_code: string; country_name: string; cnt: number }[];
+    }>(`/api/leads${qs ? `?${qs}` : ''}`);
+  },
+  searchLeads: (data: {
+    country_code: string;
+    city?: string;
+    keyword: string;
+    engine: 'maps' | 'search' | 'both';
+    auto_enrich?: boolean;
+  }) =>
+    request<{
+      ok: boolean;
+      credits_used: number;
+      raw_count: number;
+      new_count: number;
+      updated_count: number;
+      enriched_count: number;
+      lead_ids: number[];
+    }>('/api/leads/search', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  enrichLeads: (data: { ids?: number[]; country_code?: string }) =>
+    request<{ ok: boolean; processed: number; enriched: number; failed: number }>('/api/leads/enrich', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  parseLeadUrl: (data: { url: string; country_code: string; city?: string; company_name?: string }) =>
+    request<{ ok: boolean; lead: LeadProspect }>('/api/leads/parse-url', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateLead: (
+    id: number,
+    data: Partial<Pick<LeadProspect, 'whatsapp' | 'phone' | 'emails' | 'outreach_status' | 'notes' | 'quality_grade'>>
+  ) =>
+    request<LeadProspect>(`/api/leads/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteLead: (id: number) => request<{ ok: boolean }>(`/api/leads/${id}`, { method: 'DELETE' }),
+  importLeadToCrm: (id: number) =>
+    request<{ ok: boolean; customer: Customer; existed: boolean }>(`/api/leads/${id}/import-crm`, {
+      method: 'POST',
+    }),
+  batchImportLeadsToCrm: (ids: number[]) =>
+    request<{ ok: boolean; created: number; existed: number }>('/api/leads/batch-import-crm', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+  exportLeadsExcel: async (payload: { ids?: number[]; country?: string }) => {
+    const token = getAuthToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(apiUrl('/api/leads/export-xlsx'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(err.error || `导出失败 (${res.status})`);
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    const filename = m ? decodeURIComponent(m[1]) : `Dinggang_Leads_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return { filename };
   },
 };
