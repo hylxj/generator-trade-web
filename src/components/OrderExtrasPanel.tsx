@@ -114,6 +114,35 @@ export const OrderExtrasPanel: React.FC<Props> = ({
   const marginPct = revenueCny > 0 ? (profitCny / revenueCny) * 100 : 0;
   const profitNoRebateCny = revenueCny - netCostNoRebateCny;
   const marginNoRebatePct = revenueCny > 0 ? (profitNoRebateCny / revenueCny) * 100 : 0;
+  const costMarkupPct = purchaseCny > 0 ? (profitNoRebateCny / purchaseCny) * 100 : 0;
+
+  // Detect uniform item markup_pct from item config_json to explain USD rounding / FX tail difference clearly
+  const theoreticalMarkupInfo = (() => {
+    if (purchaseCny <= 0 || String(order.currency || 'USD').toUpperCase() === 'CNY') return null;
+    if (items.length === 0) return null;
+    const markups = new Set<number>();
+    let totalQty = 0;
+    for (const it of items) {
+      totalQty += Math.max(1, Number(it.quantity || 1));
+      if (!it.config_json) return null;
+      try {
+        const cfg = JSON.parse(it.config_json);
+        if (cfg?.markup_pct === undefined || cfg?.markup_pct === null || !Number.isFinite(Number(cfg.markup_pct))) {
+          return null;
+        }
+        markups.add(Number(cfg.markup_pct));
+      } catch {
+        return null;
+      }
+    }
+    if (markups.size !== 1) return null;
+    const pct = Array.from(markups)[0];
+    const theoreticalProfit = purchaseCny * (pct / 100);
+    const diff = profitNoRebateCny - theoreticalProfit;
+    // Only show as rounding/FX tail difference if close enough (not manually overridden price)
+    if (Math.abs(diff) < 1 || Math.abs(diff) > Math.max(100, totalQty * 60)) return null;
+    return { pct, theoreticalProfit, diff };
+  })();
 
   const handleToggleCostMode = (mode: 'auto' | 'manual') => {
     const nextBd = { ...feeBreakdown, cost_mode: mode };
@@ -356,8 +385,76 @@ export const OrderExtrasPanel: React.FC<Props> = ({
               </div>
             </div>
           )}
-          <div className="text-[11px] text-slate-400">
-            公式：毛利 = 订单总额×汇率 - 工厂含税采购总价 - 实付物流/包装成本 + (采购总价 ÷ 1.13 × 退税率)。上方客户附加费默认按实报实销自动同步扣除，不虚增毛利。
+          <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5 text-[11px] text-slate-600 space-y-1 leading-relaxed">
+            <div className="font-semibold text-slate-700">利润核算明细（实时数字对账）：</div>
+            <div className="font-mono text-[11px] text-slate-700 space-y-0.5">
+              <div>
+                1. 收入折算：
+                {String(order.currency || 'USD').toUpperCase() === 'CNY' ? (
+                  <>
+                    订单总额 <b>¥{grandTotal.toLocaleString()}</b>
+                  </>
+                ) : (
+                  <>
+                    {order.currency} <b>{grandTotal.toLocaleString()}</b> × 汇率 <b>{rate.toFixed(4)}</b> ={' '}
+                    <b>¥{revenueCny.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+                    （取整显示 ¥{Math.round(revenueCny).toLocaleString()}）
+                  </>
+                )}
+              </div>
+              {!isExw && rebateRate > 0 && (
+                <div>
+                  2. 预计退税：采购总成本 ¥{Math.round(purchaseCny).toLocaleString()} ÷ 1.13 × {rebateRate}% ={' '}
+                  <b className="text-blue-700">
+                    +¥{rebateCny.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </b>
+                </div>
+              )}
+              <div>
+                {!isExw && rebateRate > 0 ? '3. 含退税毛利：' : '2. 预估毛利：'}
+                ¥{revenueCny.toFixed(2)}（收入） − ¥{Math.round(purchaseCny).toLocaleString()}（采购）
+                {domesticCost > 0 ? ` − ¥${Math.round(domesticCost).toLocaleString()}（实付物流/包装）` : ''}
+                {!isExw && rebateCny > 0 ? ` + ¥${rebateCny.toFixed(2)}（退税）` : ''} ={' '}
+                <b className={profitCny >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
+                  ¥{profitCny.toFixed(2)} ≈ ¥{Math.round(profitCny).toLocaleString()}
+                </b>
+              </div>
+              {!isExw && rebateCny > 0 && (
+                <div>
+                  4. 不含退税毛利：¥{revenueCny.toFixed(2)} − ¥{Math.round(purchaseCny).toLocaleString()}
+                  {domesticCost > 0 ? ` − ¥${Math.round(domesticCost).toLocaleString()}` : ''} ={' '}
+                  <b className={profitNoRebateCny >= 0 ? 'text-slate-800' : 'text-rose-600'}>
+                    ¥{profitNoRebateCny.toFixed(2)} ≈ ¥{Math.round(profitNoRebateCny).toLocaleString()}
+                  </b>
+                </div>
+              )}
+            </div>
+            <div className="pt-1 border-t border-slate-200/80 text-slate-500 space-y-0.5">
+              <div>
+                • <b>比率区分</b>：上方括号为<b>销售毛利率</b>（毛利 ÷ 收入 = {marginPct.toFixed(2)}%，保留 1 位小数显示 {marginPct.toFixed(1)}%）；
+                {purchaseCny > 0 && (
+                  <>
+                    不含退税时相对采购底价的实际<b>成本加价率</b>为 <b>{costMarkupPct.toFixed(2)}%</b>（¥{Math.round(profitNoRebateCny).toLocaleString()} ÷ ¥{Math.round(purchaseCny).toLocaleString()}）。
+                  </>
+                )}
+              </div>
+              <div>
+                • <b>为什么和「底价 × 加价%」会有尾差？</b>机型库外币卖价按外贸惯例自动凑整（底价 ≥ ¥10,000 凑整 $10、以下凑整 $5），叠加实时汇率波动，实际毛利与理论值差几元到几十元属正常现象；上方客户附加费默认按实报实销自动同步扣除，不虚增毛利。
+              </div>
+              {theoreticalMarkupInfo && (
+                <div className="text-amber-800 bg-amber-50/80 border border-amber-200/80 rounded px-2 py-1 mt-1">
+                  <b>本单尾差对照：</b>按设定 +{theoreticalMarkupInfo.pct}% 理论利润为{' '}
+                  <b>¥{Math.round(theoreticalMarkupInfo.theoreticalProfit).toLocaleString()}</b>
+                  （¥{Math.round(purchaseCny).toLocaleString()} × {theoreticalMarkupInfo.pct}%），因外币单价凑整与当前汇率{' '}
+                  {rate.toFixed(4)} 产生尾差{' '}
+                  <b>
+                    {theoreticalMarkupInfo.diff >= 0 ? '+' : '-'}¥
+                    {Math.round(Math.abs(theoreticalMarkupInfo.diff)).toLocaleString()}
+                  </b>
+                  ，故实际折算毛利为 <b>¥{Math.round(profitNoRebateCny).toLocaleString()}</b>。
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

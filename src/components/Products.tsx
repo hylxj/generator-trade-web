@@ -482,7 +482,7 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
               当前实时汇率：<strong>1 USD = {liveFx?.rate ? liveFx.rate.toFixed(4) : '获取中...'} CNY</strong>
               {liveFx?.source ? `（${liveFx.source}）` : ''}
             </span>
-            <span className="text-amber-700">默认规则：2026 EXW 底价 ÷ 实时汇率 × (1 + 加价%)</span>
+            <span className="text-amber-700">默认规则：2026 EXW 底价 ÷ 实时汇率 × (1 + 加价%)（美金自动凑整 $10，底价&lt;1万凑 $5）</span>
           </div>
           <div className="flex items-center gap-2">
             <label className="text-amber-800">加价 %</label>
@@ -833,16 +833,28 @@ export const Products: React.FC<Props> = ({ isAdmin, onQuickQuote }) => {
                       ${Number(detailItem.unit_price).toLocaleString()} <span className="text-xs font-normal text-slate-500">/ {detailItem.unit}</span>
                     </div>
                   </div>
-                  {isAdmin && detailItem.cost_cny ? (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
-                      <div className="font-semibold text-amber-800">内部工厂底价核算（仅管理员可见，不打印）</div>
-                      <div>2026 EXW 含税底价：<strong>¥{Number(detailItem.cost_cny).toLocaleString()}</strong></div>
-                      <div>
-                        定价依据：¥{Number(detailItem.cost_cny).toLocaleString()} ÷ 汇率 <strong>{Number(detailItem.fx_rate_used || liveFx?.rate || 6.7017).toFixed(4)}</strong> × (1 + <strong>{Number(detailItem.markup_pct ?? 18)}%</strong>)
+                  {isAdmin && detailItem.cost_cny ? (() => {
+                    const fxUsed = Number(detailItem.fx_rate_used || liveFx?.rate || 6.7017);
+                    const mp = Number(detailItem.markup_pct ?? 18);
+                    const rawUsd = fxUsed > 0 ? (Number(detailItem.cost_cny) / fxUsed) * (1 + mp / 100) : 0;
+                    const step = Number(detailItem.cost_cny) >= 10000 ? 10 : 5;
+                    const roundedUsd = Math.round(rawUsd / step) * step;
+                    return (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+                        <div className="font-semibold text-amber-800">内部工厂底价核算（仅管理员可见，不打印）</div>
+                        <div>2026 EXW 含税底价：<strong>¥{Number(detailItem.cost_cny).toLocaleString()}</strong></div>
+                        <div>
+                          定价依据：¥{Number(detailItem.cost_cny).toLocaleString()} ÷ 汇率 <strong>{fxUsed.toFixed(4)}</strong> × (1 + <strong>{mp}%</strong>)
+                          {rawUsd > 0 && (
+                            <>
+                              {' '}= <strong>${rawUsd.toFixed(2)}</strong> → 按外贸习惯凑整 ${step} 得 <strong>${roundedUsd.toLocaleString()}</strong>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-amber-700">注：因美金单价自动凑整 ${step} 及汇率波动，报价单折算毛利与「底价×{mp}%」会有几元到几十元尾差；FOB/CIF 出口可享 {detailItem.rebate_rate ?? 13}% 退税，EXW 自提不退税。</div>
                       </div>
-                      <div className="text-[11px] text-amber-700">注：FOB/DDP 出口可享 {detailItem.rebate_rate ?? 13}% 退税；EXW 自提不退税。</div>
-                    </div>
-                  ) : null}
+                    );
+                  })() : null}
                   <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-3">
                     <div><span className="text-slate-400">功率：</span><strong>{detailItem.power_kw} / {detailItem.power_kva}</strong></div>
                     <div><span className="text-slate-400">电压/频率：</span>{detailItem.voltage_freq}</div>
