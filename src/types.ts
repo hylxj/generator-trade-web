@@ -294,3 +294,117 @@ export interface DashboardData {
   };
   recentOrders: Order[];
 }
+
+export interface AiDeliverySlots {
+  power_kw: string;
+  voltage_freq: string;
+  enclosure_duty: string;
+  qty_brand: string;
+  destination_contact: string;
+}
+
+export interface AiSalesMessage {
+  id: number;
+  session_id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  content_zh: string;
+  created_at: string;
+}
+
+export interface AiSalesMatchedProduct {
+  id: number;
+  sku: string;
+  name_en: string;
+  name_cn: string;
+  category: string;
+  power_kw: string;
+  power_kva: string;
+  engine_brand: string;
+  unit_price: number;
+  image_url: string;
+}
+
+export interface AiSalesSession {
+  id: number;
+  session_key: string;
+  channel: 'web_chat' | 'web_form' | 'erp_sim' | string;
+  status: 'active' | 'handoff' | 'blocked' | 'converted' | 'archived' | string;
+  visitor_ip: string;
+  visitor_lang: string;
+  source_page: string;
+  buyer_name: string;
+  buyer_company: string;
+  buyer_email: string;
+  buyer_whatsapp: string;
+  buyer_country: string;
+  intent_score: number;
+  is_spam: number;
+  spam_reason: string;
+  slots: AiDeliverySlots;
+  confirmed_count: number;
+  matched_skus: string[];
+  matched_products?: AiSalesMatchedProduct[];
+  messages?: AiSalesMessage[];
+  ai_summary_zh: string;
+  ai_next_action_zh: string;
+  background_check_zh: string;
+  customer_id: number | null;
+  order_id: number | null;
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiSalesSummary {
+  kpi: {
+    total: number;
+    blocked: number;
+    active: number;
+    handoff: number;
+    converted: number;
+    today_turns: number;
+    daily_limit: number;
+  };
+  sessions: AiSalesSession[];
+}
+
+export interface AiSalesProviderPreset {
+  label: string;
+  api_base: string;
+  model_name: string;
+}
+
+export interface AiSalesConfig {
+  enabled: boolean;
+  persona_name: string;
+  provider: string;
+  api_base: string;
+  model_name: string;
+  daily_limit: number;
+  max_turns_per_session: number;
+  custom_prompt: string;
+  has_api_key: boolean;
+  key_source: string;
+  presets?: Record<string, AiSalesProviderPreset>;
+}
+
+export interface AiChatTurnResult {
+  session_id: number;
+  session_key: string;
+  reply: string;
+  status: string;
+  is_spam: boolean;
+  intent_score: number;
+  slots: AiDeliverySlots;
+  confirmed_count: number;
+  matched_models: {
+    sku: string;
+    name_en: string;
+    power_kw: string;
+    power_kva: string;
+    engine_brand: string;
+    url: string;
+  }[];
+  handoff: boolean;
+}

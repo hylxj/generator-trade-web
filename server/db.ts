@@ -282,6 +282,62 @@ db.exec(`
     user_id INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
+
+  CREATE TABLE IF NOT EXISTS ai_sales_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    persona_name TEXT NOT NULL DEFAULT 'Leo',
+    provider TEXT NOT NULL DEFAULT 'deepseek',
+    api_base TEXT NOT NULL DEFAULT 'https://api.deepseek.com/v1',
+    model_name TEXT NOT NULL DEFAULT 'deepseek-chat',
+    api_key TEXT NOT NULL DEFAULT '',
+    daily_limit INTEGER NOT NULL DEFAULT 300,
+    max_turns_per_session INTEGER NOT NULL DEFAULT 25,
+    custom_prompt TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_sales_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_key TEXT NOT NULL UNIQUE,
+    channel TEXT NOT NULL DEFAULT 'web_chat',
+    status TEXT NOT NULL DEFAULT 'active',
+    visitor_ip TEXT NOT NULL DEFAULT '',
+    visitor_lang TEXT NOT NULL DEFAULT 'en',
+    source_page TEXT NOT NULL DEFAULT '/',
+    buyer_name TEXT NOT NULL DEFAULT '',
+    buyer_company TEXT NOT NULL DEFAULT '',
+    buyer_email TEXT NOT NULL DEFAULT '',
+    buyer_whatsapp TEXT NOT NULL DEFAULT '',
+    buyer_country TEXT NOT NULL DEFAULT '',
+    intent_score INTEGER NOT NULL DEFAULT 0,
+    is_spam INTEGER NOT NULL DEFAULT 0,
+    spam_reason TEXT NOT NULL DEFAULT '',
+    slots_json TEXT NOT NULL DEFAULT '{}',
+    matched_skus_json TEXT NOT NULL DEFAULT '[]',
+    ai_summary_zh TEXT NOT NULL DEFAULT '',
+    ai_next_action_zh TEXT NOT NULL DEFAULT '',
+    background_check_zh TEXT NOT NULL DEFAULT '',
+    customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    turn_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_ai_sales_sessions_status ON ai_sales_sessions(status, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_ai_sales_sessions_updated ON ai_sales_sessions(updated_at DESC);
+
+  CREATE TABLE IF NOT EXISTS ai_sales_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES ai_sales_sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'user',
+    content TEXT NOT NULL DEFAULT '',
+    content_zh TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_ai_sales_messages_session ON ai_sales_messages(session_id, id ASC);
 `);
 
 try {

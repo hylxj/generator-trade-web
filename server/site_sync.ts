@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { db, uploadsDir } from './db.js';
 import type { TokenPayload } from './auth.js';
+import { ingestFormInquiryToAiSales } from './ai_sales.js';
 
 const SITE_PUBLIC_URL = process.env.SITE_PUBLIC_URL || 'https://www.dinggangpower.com';
 const SITE_SSH_HOST = process.env.SITE_SSH_HOST || 'root@8.220.89.60';
@@ -134,6 +135,23 @@ export function registerSiteSyncRoutes(
       `${isNew ? '新增官网客户' : '已有客户新询盘'}: ${company || name} <${email}>${power ? ` (${power})` : ''}`,
       JSON.stringify({ customer_id: customerId, is_new: isNew, power, qty, country })
     );
+
+    // Mirror form inquiry into the unified AI Sales Desk for spam filtering & 5/5 delivery card tracking
+    ingestFormInquiryToAiSales({
+      customerId,
+      name,
+      company,
+      email,
+      whatsapp,
+      country,
+      category,
+      power,
+      qty,
+      application,
+      message,
+      lang,
+      page,
+    });
 
     return res.status(201).json({ ok: true, customer_id: customerId, is_new: isNew });
   });

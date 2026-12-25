@@ -1,4 +1,21 @@
-import type { AuthUser, CompanyProfile, Customer, CustomerFollowup, DashboardData, LeadCountryPreset, LeadProspect, LeadSearchLog, Order, OrderAttachment, OrderPayment, Product } from './types';
+import type {
+  AiChatTurnResult,
+  AiSalesConfig,
+  AiSalesSession,
+  AiSalesSummary,
+  AuthUser,
+  CompanyProfile,
+  Customer,
+  CustomerFollowup,
+  DashboardData,
+  LeadCountryPreset,
+  LeadProspect,
+  LeadSearchLog,
+  Order,
+  OrderAttachment,
+  OrderPayment,
+  Product,
+} from './types';
 
 const TOKEN_KEY = 'gentrade_auth_token';
 const API_BASE = typeof window !== 'undefined' && window.location.pathname.startsWith('/erp') ? '/erp' : '';
@@ -382,4 +399,57 @@ export const api = {
     URL.revokeObjectURL(url);
     return { filename };
   },
+
+  // 24/7 AI Sales Agent Workbench
+  getAiSalesSummary: (params?: { status?: string; q?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.status && params.status !== 'all') sp.set('status', params.status);
+    if (params?.q?.trim()) sp.set('q', params.q.trim());
+    const qs = sp.toString();
+    return request<AiSalesSummary>(`/api/ai-sales/summary${qs ? `?${qs}` : ''}`);
+  },
+  getAiSalesSession: (id: number) => request<AiSalesSession>(`/api/ai-sales/sessions/${id}`),
+  runAiSalesBackgroundCheck: (id: number) =>
+    request<{ ok: boolean; background_check_zh: string }>(`/api/ai-sales/sessions/${id}/background-check`, {
+      method: 'POST',
+    }),
+  updateAiSalesStatus: (id: number, status: string) =>
+    request<{ ok: boolean; status: string }>(`/api/ai-sales/sessions/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  deleteAiSalesSession: (id: number) =>
+    request<{ ok: boolean }>(`/api/ai-sales/sessions/${id}`, {
+      method: 'DELETE',
+    }),
+  convertAiSalesToOrder: (id: number, sku?: string) =>
+    request<{ ok: boolean; order_id: number; doc_no: string; site_url: string }>(
+      `/api/ai-sales/sessions/${id}/convert-order`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ sku: sku || '' }),
+      }
+    ),
+  testAiSalesChat: (data: { session_key: string; message: string; lang?: string }) =>
+    request<AiChatTurnResult>('/api/ai-sales/test-chat', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getAiSalesConfig: () => request<AiSalesConfig>('/api/ai-sales/config'),
+  updateAiSalesConfig: (data: {
+    enabled?: boolean;
+    persona_name?: string;
+    provider?: string;
+    api_base?: string;
+    model_name?: string;
+    api_key?: string;
+    clear_api_key?: boolean;
+    daily_limit?: number;
+    max_turns_per_session?: number;
+    custom_prompt?: string;
+  }) =>
+    request<AiSalesConfig & { ok: boolean }>('/api/ai-sales/config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 };

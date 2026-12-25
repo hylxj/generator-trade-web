@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Table2, Settings as SettingsIcon, Zap, LogOut, Radar } from 'lucide-react';
+import { LayoutDashboard, Users, Cpu, FileSpreadsheet, Table2, Settings as SettingsIcon, Zap, LogOut, Radar, Sparkles } from 'lucide-react';
 import { api, getAuthToken, setAuthToken, setOnUnauthorized } from './api';
 import type { AuthUser, DashboardData, Product } from './types';
 import { Dashboard } from './components/Dashboard';
+import { AiSalesDesk } from './components/AiSalesDesk';
 import { Customers } from './components/Customers';
 import { Products } from './components/Products';
 import { Orders } from './components/Orders';
@@ -12,13 +13,14 @@ import { LeadFinder } from './components/LeadFinder';
 import { Settings } from './components/Settings';
 import { Login } from './components/Login';
 
-type NavTab = 'dashboard' | 'customers' | 'leads' | 'products' | 'orders' | 'excel_quote' | 'studio' | 'settings';
+type NavTab = 'dashboard' | 'ai_sales' | 'customers' | 'leads' | 'products' | 'orders' | 'excel_quote' | 'studio' | 'settings';
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<NavTab>('dashboard');
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [aiHandoffCount, setAiHandoffCount] = useState<number>(0);
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   const [quoteProduct, setQuoteProduct] = useState<Product | null>(null);
 
@@ -39,6 +41,10 @@ export function App() {
   const loadDashboard = () => {
     if (!user) return;
     api.getDashboard().then(setDashboard).catch(console.error);
+    api
+      .getAiSalesSummary({ status: 'handoff' })
+      .then((res) => setAiHandoffCount(Number(res?.kpi?.handoff || 0)))
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -84,8 +90,9 @@ export function App() {
     setTab('studio');
   };
 
-  const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+  const navItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'dashboard', label: '工作台总览', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'ai_sales', label: 'AI 智能销售', icon: <Sparkles className="w-4 h-4" />, badge: aiHandoffCount },
     { id: 'orders', label: '订单与单证', icon: <FileSpreadsheet className="w-4 h-4" /> },
     { id: 'excel_quote', label: 'Excel 批量报价', icon: <Table2 className="w-4 h-4" /> },
     { id: 'leads', label: '海外找客', icon: <Radar className="w-4 h-4" /> },
@@ -120,7 +127,12 @@ export function App() {
                 }`}
               >
                 {item.icon}
-                {item.label}
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.badge && item.badge > 0 ? (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 leading-none">
+                    {item.badge}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -185,6 +197,13 @@ export function App() {
               onNewOrder={openNewOrder}
               onOpenDocs={openOrderDocs}
               onNavigate={(target) => setTab(target)}
+            />
+          )}
+          {tab === 'ai_sales' && (
+            <AiSalesDesk
+              isAdmin={isAdmin}
+              onOpenOrder={openOrderDocs}
+              onGoCustomers={() => setTab('customers')}
             />
           )}
           {tab === 'customers' && <Customers />}

@@ -7,6 +7,7 @@ import { db, dbPath, uploadsDir } from './db.js';
 import { hashPassword, normalizeRole, parseCookie, signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.js';
 import { getKbVisibleCount, registerKbRoutes } from './kb.js';
 import { registerSiteSyncRoutes } from './site_sync.js';
+import { registerAiSalesRoutes } from './ai_sales.js';
 import { registerExcelQuoteRoutes } from './excel_quote.js';
 import { registerLeadFinderRoutes } from './lead_finder.js';
 
@@ -190,6 +191,9 @@ registerKbRoutes(app, { extractAuthPayload, isLocalRequest });
 
 // Independent Website bidirectional sync (/api/webhook/site-inquiry, /api/site/*, /api/products/:id/publish)
 registerSiteSyncRoutes(app, { extractAuthPayload });
+
+// 24/7 AI Sales Agent (/api/webhook/ai-chat, /api/ai-sales/*)
+registerAiSalesRoutes(app, { extractAuthPayload, generateDocNo });
 
 // Nginx auth_request SSO verifier (returns 200 + user headers or 401)
 app.get('/api/auth/verify', (req, res) => {
