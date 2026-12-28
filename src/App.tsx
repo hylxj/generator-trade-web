@@ -158,7 +158,7 @@ export function App() {
             </button>
           </div>
           <div className="px-2 text-[10px] text-slate-500">
-            SQLite 本地持久化 · 浏览器原生 PDF
+            SQLite 本地持久化 · 高清矢量 PDF 直出
           </div>
         </div>
       </aside>

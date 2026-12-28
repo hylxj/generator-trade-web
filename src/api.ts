@@ -283,6 +283,36 @@ export const api = {
     URL.revokeObjectURL(url);
   },
 
+  // Direct server-rendered vector HD PDF export (no browser print dialog)
+  exportDocumentPdf: async (payload: { html: string; css?: string; dir?: 'ltr' | 'rtl'; filename: string }) => {
+    const token = getAuthToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(apiUrl('/api/pdf/render'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(err.error || `PDF 导出失败 (${res.status})`);
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    const filename = m ? decodeURIComponent(m[1]) : payload.filename;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return { filename };
+  },
+
   // Overseas Dealer / Distributor Lead Finder (Serper Google Maps + Search + Website Contact Extractor)
   getLeadsConfig: () =>
     request<{

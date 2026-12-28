@@ -9,6 +9,7 @@ import { getKbVisibleCount, registerKbRoutes } from './kb.js';
 import { registerSiteSyncRoutes } from './site_sync.js';
 import { registerAiSalesRoutes } from './ai_sales.js';
 import { registerExcelQuoteRoutes } from './excel_quote.js';
+import { registerPdfExportRoutes } from './pdf_export.js';
 import { registerLeadFinderRoutes } from './lead_finder.js';
 
 declare global {
@@ -1191,6 +1192,7 @@ app.delete('/api/orders/:id/attachments/:attId', requireSalesOrAdmin, (req, res)
 
 // Unified Portal & Login pages (used when mounted behind Nginx at /, /login, /kb)
 registerExcelQuoteRoutes(app, requireSalesOrAdmin, isAdmin);
+registerPdfExportRoutes(app, requireSalesOrAdmin);
 registerLeadFinderRoutes(app, requireSalesOrAdmin, requireAdmin, isAdmin);
 const portalDir = path.resolve(process.cwd(), 'portal');
 app.get('/login', (_req, res) => {

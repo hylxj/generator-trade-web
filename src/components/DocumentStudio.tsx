@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Save,
-  Printer,
+  Download,
+  Loader2,
   Plus,
   Trash2,
   Palette,
@@ -147,6 +148,9 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
   const [viewMode, setViewMode] = useState<'split' | 'edit' | 'preview'>('split');
   const [saving, setSaving] = useState(false);
   const [savedTip, setSavedTip] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   const [editingClauses, setEditingClauses] = useState(false);
   const [showLogo, setShowLogo] = useState(true);
   const [showStamp, setShowStamp] = useState(true);
@@ -730,13 +734,104 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
     }
   };
 
-  const handlePrintPdf = () => {
-    const prevTitle = document.title;
-    document.title = `${derivedDocNo(activeDoc)}_${order.buyer_company || 'Document'}`;
-    window.print();
-    setTimeout(() => {
-      document.title = prevTitle;
-    }, 500);
+  const inlineImageToDataUrl = async (img: HTMLImageElement): Promise<string> => {
+    const src = img.currentSrc || img.getAttribute('src') || '';
+    if (!src) return '';
+    if (src.startsWith('data:image/')) return src;
+    try {
+      const resp = await fetch(src, { credentials: 'same-origin' });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(String(reader.result || ''));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        if (dataUrl.startsWith('data:image/')) return dataUrl;
+      }
+    } catch {
+      // fall through to canvas snapshot
+    }
+    try {
+      if (img.complete && img.naturalWidth > 0) {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          return canvas.toDataURL('image/png');
+        }
+      }
+    } catch {
+      // ignore tainted canvas
+    }
+    return '';
+  };
+
+  const collectRuntimeCss = (): string => {
+    const chunks: string[] = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        const rules = Array.from(sheet.cssRules || []);
+        if (rules.length) {
+          chunks.push(rules.map((r) => r.cssText).join('\n'));
+        }
+      } catch {
+        // ignore cross-origin stylesheet
+      }
+    }
+    return chunks.join('\n');
+  };
+
+  const handleExportPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    setPdfError('');
+    try {
+      // If user is in edit-only mode, switch to split so the A4 sheet mounts cleanly
+      if (!sheetRef.current) {
+        setViewMode('split');
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
+      const el = sheetRef.current;
+      if (!el) {
+        throw new Error('未能获取到单证预览区，请切换到分屏或预览模式重试');
+      }
+
+      const clone = el.cloneNode(true) as HTMLElement;
+      const origImgs = Array.from(el.querySelectorAll('img'));
+      const cloneImgs = Array.from(clone.querySelectorAll('img'));
+      await Promise.all(
+        origImgs.map(async (origImg, idx) => {
+          const targetImg = cloneImgs[idx];
+          if (!targetImg) return;
+          const dataUrl = await inlineImageToDataUrl(origImg);
+          if (dataUrl) {
+            targetImg.setAttribute('src', dataUrl);
+          } else {
+            targetImg.remove();
+          }
+        })
+      );
+
+      const buyerTag = (order.buyer_company || 'DINGGANG').trim().slice(0, 40);
+      const filename = `${derivedDocNo(activeDoc)}_${buyerTag}.pdf`;
+      // Only send client runtime CSS in local dev where dist/web/assets may not exist
+      const devCss = window.location.port === '5173' ? collectRuntimeCss() : '';
+      await api.exportDocumentPdf({
+        html: clone.outerHTML,
+        css: devCss,
+        dir: lang.dir === 'rtl' ? 'rtl' : 'ltr',
+        filename,
+      });
+    } catch (e: any) {
+      setPdfError(e?.message || 'PDF 导出失败，请重试');
+      setTimeout(() => setPdfError(''), 5000);
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const fmtMoney = (n: number) =>
@@ -907,12 +1002,19 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
             {saving ? '保存中...' : '保存单据'}
           </button>
 
+          {pdfError && (
+            <span className="inline-flex items-center gap-1 text-xs text-rose-600 font-medium">
+              <AlertTriangle className="w-4 h-4 shrink-0" /> {pdfError}
+            </span>
+          )}
+
           <button
-            onClick={handlePrintPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+            onClick={handleExportPdf}
+            disabled={exportingPdf}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-60"
           >
-            <Printer className="w-3.5 h-3.5" />
-            导出高清 PDF
+            {exportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            {exportingPdf ? '正在生成 PDF...' : '导出高清 PDF'}
           </button>
         </div>
       </div>
@@ -2153,6 +2255,7 @@ export const DocumentStudio: React.FC<Props> = ({ orderId, initialProduct, isAdm
 
             {/* A4 Printable Sheet */}
             <div
+              ref={sheetRef}
               dir={lang.dir || 'ltr'}
               className="print-only-sheet bg-white rounded-xl border border-slate-200 shadow-md p-7 sm:p-9 text-[12px] leading-relaxed text-slate-800"
             >
