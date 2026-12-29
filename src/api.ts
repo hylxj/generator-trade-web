@@ -8,6 +8,9 @@ import type {
   Customer,
   CustomerFollowup,
   DashboardData,
+  EmailConfig,
+  EmailProvider,
+  EmailSendLog,
   LeadCountryPreset,
   LeadProspect,
   LeadSearchLog,
@@ -482,4 +485,113 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+
+  // Direct API / SMTP Email Sending (Gmail App Password via overseas relay, Resend, Brevo, Enterprise SMTP)
+  getEmailConfig: () => request<EmailConfig>('/api/email/config'),
+  updateEmailConfig: (data: {
+    enabled?: boolean;
+    provider?: EmailProvider;
+    from_name?: string;
+    from_email?: string;
+    reply_to?: string;
+    bcc_self?: boolean;
+    gmail_user?: string;
+    gmail_app_password?: string;
+    clear_gmail_password?: boolean;
+    resend_api_key?: string;
+    clear_resend_key?: boolean;
+    brevo_api_key?: string;
+    clear_brevo_key?: boolean;
+    smtp_host?: string;
+    smtp_port?: number;
+    smtp_user?: string;
+    smtp_pass?: string;
+    clear_smtp_pass?: boolean;
+    smtp_use_relay?: boolean;
+    daily_limit?: number;
+    min_interval_sec?: number;
+    signature_text?: string;
+  }) =>
+    request<EmailConfig & { ok: boolean }>('/api/email/config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  testEmailConfig: (data: {
+    verify_only?: boolean;
+    test_to?: string;
+    provider?: EmailProvider;
+    from_name?: string;
+    from_email?: string;
+    reply_to?: string;
+    gmail_user?: string;
+    gmail_app_password?: string;
+    resend_api_key?: string;
+    brevo_api_key?: string;
+    smtp_host?: string;
+    smtp_port?: number;
+    smtp_user?: string;
+    smtp_pass?: string;
+    smtp_use_relay?: boolean;
+  }) =>
+    request<{
+      ok: boolean;
+      verified_only?: boolean;
+      provider?: string;
+      from_email?: string;
+      to?: string;
+      message_id?: string;
+      message: string;
+    }>('/api/email/test', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  sendDirectEmail: async (data: {
+    to: string[];
+    cc?: string[];
+    subject: string;
+    body: string;
+    lead_id?: number;
+    customer_id?: number;
+    order_id?: number;
+    force_resend?: boolean;
+    attachments?: { filename: string; content_base64: string; mime_type?: string }[];
+  }) => {
+    const token = getAuthToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(apiUrl('/api/email/send'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(data),
+    });
+    const json = await res.json().catch(() => ({ error: res.statusText }));
+    if (!res.ok) {
+      const err: any = new Error(json.error || '发送失败');
+      err.status = res.status;
+      err.code = json.code;
+      err.last_sent_at = json.last_sent_at;
+      throw err;
+    }
+    return json as {
+      ok: boolean;
+      log_id: number;
+      provider: string;
+      from_email: string;
+      to: string[];
+      cc: string[];
+      message_id: string;
+      today_sent: number;
+      daily_limit: number;
+      remaining_today: number;
+    };
+  },
+  getEmailLogs: (params?: { lead_id?: number; customer_id?: number; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.lead_id) sp.set('lead_id', String(params.lead_id));
+    if (params?.customer_id) sp.set('customer_id', String(params.customer_id));
+    if (params?.limit) sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    return request<{ items: EmailSendLog[]; today_sent: number }>(`/api/email/logs${qs ? `?${qs}` : ''}`);
+  },
 };

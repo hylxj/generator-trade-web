@@ -408,3 +408,57 @@ export interface AiChatTurnResult {
   }[];
   handoff: boolean;
 }
+
+export type EmailProvider = 'gmail' | 'resend' | 'brevo' | 'smtp';
+
+export interface EmailConfig {
+  enabled: boolean;
+  configured: boolean;
+  unconfigured_reason: string;
+  provider: EmailProvider;
+  from_name: string;
+  from_email: string;
+  reply_to: string;
+  bcc_self: boolean;
+  gmail_user: string;
+  has_gmail_password: boolean;
+  masked_gmail_password: string;
+  has_resend_key: boolean;
+  masked_resend_key: string;
+  has_brevo_key: boolean;
+  masked_brevo_key: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  has_smtp_pass: boolean;
+  masked_smtp_pass: string;
+  smtp_use_relay: boolean;
+  daily_limit: number;
+  min_interval_sec: number;
+  signature_text: string;
+  today_sent: number;
+  remaining_today: number;
+  relay_ready: boolean;
+  relay_host: string;
+  updated_at: string;
+}
+
+export interface EmailSendLog {
+  id: number;
+  provider: EmailProvider | string;
+  from_email: string;
+  to_emails: string;
+  cc_emails: string;
+  reply_to: string;
+  subject: string;
+  body_text: string;
+  attachments: { filename: string; size: number; mime_type: string }[];
+  status: 'sent' | 'failed' | string;
+  message_id: string;
+  error_message: string;
+  lead_id: number | null;
+  customer_id: number | null;
+  order_id: number | null;
+  lead_company?: string | null;
+  created_at: string;
+}

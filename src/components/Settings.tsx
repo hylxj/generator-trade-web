@@ -3,6 +3,7 @@ import { Save, CheckCircle2, Upload, Trash2, Download, ShieldCheck, KeyRound, Da
 import { api, resolveAssetUrl } from '../api';
 import { compressImageFile } from '../utils/image';
 import { AutoTextarea } from './AutoTextarea';
+import { EmailSettingsCard } from './EmailSettingsCard';
 import type { AuthUser, CompanyProfile } from '../types';
 
 interface Props {
@@ -380,6 +381,9 @@ export const Settings: React.FC<Props> = ({ isAdmin }) => {
           当前为业务员账号，公司抬头、收款银行、整库备份及团队账号仅管理员（admin）可修改。你可以在下方修改自己的登录密码。
         </div>
       )}
+
+      {/* Direct API Email Configuration (Admin only) */}
+      {isAdmin && <EmailSettingsCard />}
 
       {/* Team Management (Admin only) */}
       {isAdmin && (

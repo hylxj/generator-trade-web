@@ -338,6 +338,52 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_ai_sales_messages_session ON ai_sales_messages(session_id, id ASC);
+
+  CREATE TABLE IF NOT EXISTS email_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    provider TEXT NOT NULL DEFAULT 'gmail',
+    from_name TEXT NOT NULL DEFAULT 'Leo | Dinggang Power',
+    from_email TEXT NOT NULL DEFAULT 'dinggang4500@gmail.com',
+    reply_to TEXT NOT NULL DEFAULT 'dinggang4500@gmail.com',
+    bcc_self INTEGER NOT NULL DEFAULT 0,
+    gmail_user TEXT NOT NULL DEFAULT 'dinggang4500@gmail.com',
+    gmail_app_password TEXT NOT NULL DEFAULT '',
+    resend_api_key TEXT NOT NULL DEFAULT '',
+    brevo_api_key TEXT NOT NULL DEFAULT '',
+    smtp_host TEXT NOT NULL DEFAULT 'smtp.qiye.aliyun.com',
+    smtp_port INTEGER NOT NULL DEFAULT 465,
+    smtp_user TEXT NOT NULL DEFAULT '',
+    smtp_pass TEXT NOT NULL DEFAULT '',
+    smtp_use_relay INTEGER NOT NULL DEFAULT 0,
+    daily_limit INTEGER NOT NULL DEFAULT 35,
+    min_interval_sec INTEGER NOT NULL DEFAULT 15,
+    signature_text TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS email_send_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL DEFAULT 'gmail',
+    from_email TEXT NOT NULL DEFAULT '',
+    to_emails TEXT NOT NULL DEFAULT '',
+    cc_emails TEXT NOT NULL DEFAULT '',
+    reply_to TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body_text TEXT NOT NULL DEFAULT '',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'sent',
+    message_id TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    lead_id INTEGER REFERENCES lead_prospects(id) ON DELETE SET NULL,
+    customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    user_id INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_email_logs_created ON email_send_logs(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_email_logs_lead ON email_send_logs(lead_id, created_at DESC);
 `);
 
 try {
@@ -518,6 +564,18 @@ export function seedInitialData() {
           WHEN website IN ('www.powermax-gen.com', 'www.dinggang-power.com') THEN 'https://www.dinggangpower.com' ELSE website END,
         logo_url = CASE WHEN logo_url IN ('', '/company-logo.jpg') THEN './company-logo.jpg' ELSE logo_url END
       WHERE id = 1
+    `).run();
+  }
+
+  const emailCfgExists = db.prepare('SELECT id FROM email_config WHERE id = 1').get();
+  if (!emailCfgExists) {
+    db.prepare(`
+      INSERT INTO email_config (
+        id, enabled, provider, from_name, from_email, reply_to, gmail_user, daily_limit, min_interval_sec
+      ) VALUES (
+        1, 1, 'gmail', 'Leo | Dinggang Power', 'dinggang4500@gmail.com', 'dinggang4500@gmail.com',
+        'dinggang4500@gmail.com', 35, 15
+      )
     `).run();
   }
 

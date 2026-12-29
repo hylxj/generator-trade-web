@@ -22,14 +22,20 @@ import {
   ShieldAlert,
   Pencil,
   Table2,
+  Send,
+  Paperclip,
+  History,
+  AlertCircle,
+  Settings as SettingsIcon,
 } from 'lucide-react';
 import { api } from '../api';
-import type { LeadCountryPreset, LeadProspect, LeadSearchLog, Product } from '../types';
+import type { EmailConfig, EmailSendLog, LeadCountryPreset, LeadProspect, LeadSearchLog, Product } from '../types';
 
 interface Props {
   isAdmin: boolean;
   onGoExcelQuote?: () => void;
   onGoCustomers?: () => void;
+  onGoSettings?: () => void;
 }
 
 const OUTREACH_STATUS_OPTIONS = [
@@ -142,13 +148,18 @@ Website: https://www.dinggangpower.com`;
   return { waShort, waPriceCompare, emailSubject, emailBody };
 }
 
-export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCustomers }) => {
+export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCustomers, onGoSettings }) => {
   // Config & presets
   const [configured, setConfigured] = useState(false);
   const [maskedKey, setMaskedKey] = useState('');
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [presets, setPresets] = useState<LeadCountryPreset[]>([]);
   const [recentLogs, setRecentLogs] = useState<LeadSearchLog[]>([]);
+  const [emailCfg, setEmailCfg] = useState<EmailConfig | null>(null);
+  const [emailLogsOpen, setEmailLogsOpen] = useState(false);
+  const [emailLogs, setEmailLogs] = useState<EmailSendLog[]>([]);
+  const [loadingEmailLogs, setLoadingEmailLogs] = useState(false);
+  const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
 
   // Search controls (default Ghana!)
   const [countryCode, setCountryCode] = useState('GH');
@@ -202,6 +213,15 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
   const [outreachTab, setOutreachTab] = useState<'wa_short' | 'wa_price' | 'email'>('wa_short');
   const [customMsg, setCustomMsg] = useState('');
   const [customSubject, setCustomSubject] = useState('');
+  const [selectedToEmails, setSelectedToEmails] = useState<string[]>([]);
+  const [extraToInput, setExtraToInput] = useState('');
+  const [ccInput, setCcInput] = useState('');
+  const [emailAttachments, setEmailAttachments] = useState<
+    { filename: string; mime_type: string; size: number; content_base64: string }[]
+  >([]);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailSendStatus, setEmailSendStatus] = useState<{ type: 'ok' | 'err' | 'dup'; text: string } | null>(null);
+  const [leadEmailHistory, setLeadEmailHistory] = useState<EmailSendLog[]>([]);
 
   const [editingLead, setEditingLead] = useState<LeadProspect | null>(null);
   const [editForm, setEditForm] = useState({ whatsapp: '', phone: '', emails: '', notes: '' });
@@ -258,8 +278,31 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     }
   };
 
+  const loadEmailConfig = async () => {
+    try {
+      const ec = await api.getEmailConfig();
+      setEmailCfg(ec);
+    } catch {
+      // ignore
+    }
+  };
+
+  const openEmailLogsModal = async () => {
+    setEmailLogsOpen(true);
+    setLoadingEmailLogs(true);
+    try {
+      const res = await api.getEmailLogs({ limit: 40 });
+      setEmailLogs(res.items || []);
+    } catch (err: any) {
+      showToast(err?.message || '加载发信记录失败', 'err');
+    } finally {
+      setLoadingEmailLogs(false);
+    }
+  };
+
   useEffect(() => {
     loadConfig();
+    loadEmailConfig();
     loadLeads();
     api.getProducts().then((p) => setCatalogProducts(p || [])).catch(() => {});
   }, []);
@@ -461,10 +504,126 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
   const openOutreach = (lead: LeadProspect, tab: 'wa_short' | 'wa_price' | 'email') => {
     const preset = presets.find((p) => p.code === lead.country_code);
     const tpl = buildOutreachTemplates(lead, preset, catalogProducts);
+    const scrapedEmails = String(lead.emails || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     setOutreachLead(lead);
     setOutreachTab(tab);
     setCustomSubject(tpl.emailSubject);
     setCustomMsg(tab === 'wa_short' ? tpl.waShort : tab === 'wa_price' ? tpl.waPriceCompare : tpl.emailBody);
+    setSelectedToEmails(scrapedEmails.length ? [scrapedEmails[0]] : []);
+    setExtraToInput('');
+    setCcInput('');
+    setEmailAttachments([]);
+    setEmailSendStatus(null);
+    setLeadEmailHistory([]);
+    api
+      .getEmailLogs({ lead_id: lead.id, limit: 5 })
+      .then((r) => setLeadEmailHistory(r.items || []))
+      .catch(() => {});
+  };
+
+  const toggleRecipientEmail = (email: string) => {
+    setSelectedToEmails((prev) => (prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]));
+  };
+
+  const handleAttachFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    if (emailAttachments.length + files.length > 3) {
+      setEmailSendStatus({ type: 'err', text: '单封开发信最多添加 3 个附件' });
+      return;
+    }
+    const existingBytes = emailAttachments.reduce((acc, f) => acc + f.size, 0);
+    let addedBytes = 0;
+    const nextList = [...emailAttachments];
+    for (const f of files) {
+      if (existingBytes + addedBytes + f.size > 10 * 1024 * 1024) {
+        setEmailSendStatus({ type: 'err', text: '附件总大小不能超过 10MB' });
+        return;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取附件失败'));
+        reader.readAsDataURL(f);
+      });
+      addedBytes += f.size;
+      nextList.push({
+        filename: f.name,
+        mime_type: f.type || 'application/octet-stream',
+        size: f.size,
+        content_base64: dataUrl,
+      });
+    }
+    setEmailAttachments(nextList);
+    setEmailSendStatus(null);
+  };
+
+  const getEffectiveRecipients = () => {
+    const extras = extraToInput
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.includes('@'));
+    return Array.from(new Set([...selectedToEmails, ...extras]));
+  };
+
+  const handleSendDirectEmail = async (forceResend = false) => {
+    if (!outreachLead) return;
+    const to = getEffectiveRecipients();
+    if (to.length === 0) {
+      setEmailSendStatus({ type: 'err', text: '请至少勾选或输入一个有效的收件人邮箱' });
+      return;
+    }
+    if (!customSubject.trim() || !customMsg.trim()) {
+      setEmailSendStatus({ type: 'err', text: '邮件主题和正文不能为空' });
+      return;
+    }
+    const cc = ccInput
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.includes('@'));
+
+    setSendingEmail(true);
+    setEmailSendStatus(null);
+    try {
+      const res = await api.sendDirectEmail({
+        to,
+        cc,
+        subject: customSubject.trim(),
+        body: customMsg.trim(),
+        lead_id: outreachLead.id,
+        force_resend: forceResend,
+        attachments: emailAttachments.map((a) => ({
+          filename: a.filename,
+          mime_type: a.mime_type,
+          content_base64: a.content_base64,
+        })),
+      });
+      const okText = `已通过 ${res.provider.toUpperCase()} 成功发往 ${res.to.join(', ')}！线索状态已自动标为「已发开发信」（今日已发 ${res.today_sent}/${res.daily_limit}）。`;
+      setEmailSendStatus({ type: 'ok', text: okText });
+      showToast(okText);
+      setEmailAttachments([]);
+      if (outreachLead.outreach_status === 'new') {
+        const updatedLead = { ...outreachLead, outreach_status: 'contacted' };
+        setOutreachLead(updatedLead);
+        setItems((prev) => prev.map((x) => (x.id === outreachLead.id ? { ...x, outreach_status: 'contacted' } : x)));
+      }
+      loadEmailConfig();
+      api
+        .getEmailLogs({ lead_id: outreachLead.id, limit: 5 })
+        .then((r) => setLeadEmailHistory(r.items || []))
+        .catch(() => {});
+    } catch (err: any) {
+      if (err?.code === 'DUPLICATE_RECENT') {
+        setEmailSendStatus({ type: 'dup', text: err.message });
+      } else {
+        setEmailSendStatus({ type: 'err', text: err?.message || '邮件发送失败，请检查发信配置' });
+      }
+    } finally {
+      setSendingEmail(false);
+    }
   };
 
   const switchOutreachTab = (tab: 'wa_short' | 'wa_price' | 'email') => {
@@ -549,6 +708,29 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
           >
             <KeyRound className="w-3.5 h-3.5" />
             {configured ? `Serper API 已就绪 · 已用 ${creditsUsed} 次` : '配置免费 Serper API Key'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (emailCfg?.configured) {
+                openEmailLogsModal();
+              } else if (isAdmin && onGoSettings) {
+                onGoSettings();
+              } else {
+                openEmailLogsModal();
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+              emailCfg?.configured
+                ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+            }`}
+            title={emailCfg?.configured ? '点击查看系统邮件发送记录' : '前往「公司与系统设置」配置 Gmail / Resend API 直发'}
+          >
+            <Mail className="w-3.5 h-3.5" />
+            {emailCfg?.configured
+              ? `邮件直发就绪 · ${emailCfg.provider.toUpperCase()} (${emailCfg.today_sent}/${emailCfg.daily_limit})`
+              : '配置发信邮箱 API'}
           </button>
           <button
             type="button"
@@ -1381,21 +1563,166 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
             </div>
 
             {outreachTab === 'email' && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">邮件主题 (Subject)</label>
-                <div className="flex gap-2">
-                  <input
-                    value={customSubject}
-                    onChange={(e) => setCustomSubject(e.target.value)}
-                    className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(customSubject, 'sub')}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  >
-                    {copiedKey === 'sub' ? '已复制 ✓' : '复制主题'}
-                  </button>
+              <div className="space-y-3">
+                {/* Email API Channel Status Banner */}
+                {emailCfg?.configured ? (
+                  <div className="rounded-xl bg-blue-50/70 border border-blue-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-900">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>
+                        <strong>API 直发已就绪</strong> · 通道：
+                        <span className="font-mono uppercase font-semibold">{emailCfg.provider}</span> · 发件人：
+                        <span className="font-mono">{emailCfg.from_email}</span>
+                      </span>
+                    </div>
+                    <span className="text-blue-700 font-medium">
+                      今日已发 {emailCfg.today_sent}/{emailCfg.daily_limit} 封
+                    </span>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                    <div className="flex items-start gap-1.5">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        尚未配置系统发信邮箱（{emailCfg?.unconfigured_reason || '需填 Gmail 16 位应用专用密码或 Resend API Key'}）。配置后可在此免本地邮箱一键直发。
+                      </span>
+                    </div>
+                    {isAdmin && onGoSettings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOutreachLead(null);
+                          onGoSettings();
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                      >
+                        <SettingsIcon className="w-3 h-3" /> 去配置发信邮箱 →
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Previous Email History for this Lead */}
+                {leadEmailHistory.length > 0 && (
+                  <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 space-y-1">
+                    <div className="font-semibold text-slate-700 flex items-center gap-1">
+                      <History className="w-3 h-3 text-blue-600" />
+                      本线索最近发信记录（共 {leadEmailHistory.length} 条）
+                    </div>
+                    {leadEmailHistory.slice(0, 2).map((h) => (
+                      <div key={h.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          <span className={h.status === 'sent' ? 'text-emerald-700 font-semibold' : 'text-red-600 font-semibold'}>
+                            [{h.status === 'sent' ? '已发' : '失败'}]
+                          </span>{' '}
+                          {h.to_emails} · {h.subject}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400 shrink-0">{h.created_at}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Recipient Picker (To & CC) */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-600">收件人邮箱 (To，可多选或手动补充)</label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {String(outreachLead.emails || '')
+                      .split(',')
+                      .map((e) => e.trim())
+                      .filter(Boolean)
+                      .map((em) => {
+                        const checked = selectedToEmails.includes(em);
+                        return (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => toggleRecipientEmail(em)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono border cursor-pointer transition ${
+                              checked
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {checked && <Check className="w-3 h-3" />}
+                            {em}
+                          </button>
+                        );
+                      })}
+                    <input
+                      value={extraToInput}
+                      onChange={(e) => setExtraToInput(e.target.value)}
+                      placeholder={outreachLead.emails ? '补充其他收件邮箱（逗号隔开）' : '手工输入收件邮箱（如 sales@company.com）'}
+                      className="flex-1 min-w-[200px] border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-500 mb-0.5">抄送 CC（选填）</label>
+                      <input
+                        value={ccInput}
+                        onChange={(e) => setCcInput(e.target.value)}
+                        placeholder="选填，多个邮箱用英文逗号隔开"
+                        className="w-full border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-500 mb-0.5">附件（选填 · 报价 PDF / 画册 / Excel，≤10MB）</label>
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-dashed border-slate-300 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer w-full justify-center">
+                        <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                        添加附件 ({emailAttachments.length}/3)
+                        <input
+                          type="file"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            handleAttachFiles(e.target.files);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  {emailAttachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {emailAttachments.map((att, idx) => (
+                        <span
+                          key={`${att.filename}-${idx}`}
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-[11px] text-slate-700"
+                        >
+                          <Paperclip className="w-3 h-3 text-slate-500" />
+                          <span className="max-w-[200px] truncate">{att.filename}</span>
+                          <span className="text-slate-400">({(att.size / 1024).toFixed(0)}KB)</span>
+                          <button
+                            type="button"
+                            onClick={() => setEmailAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Subject */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">邮件主题 (Subject)</label>
+                  <div className="flex gap-2">
+                    <input
+                      value={customSubject}
+                      onChange={(e) => setCustomSubject(e.target.value)}
+                      className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(customSubject, 'sub')}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      {copiedKey === 'sub' ? '已复制 ✓' : '复制主题'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1411,6 +1738,30 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                 className="w-full border border-slate-200 rounded-xl p-3 text-xs leading-relaxed font-sans"
               />
             </div>
+
+            {outreachTab === 'email' && emailSendStatus && (
+              <div
+                className={`rounded-xl px-3.5 py-2.5 text-xs border flex flex-wrap items-center justify-between gap-2 ${
+                  emailSendStatus.type === 'ok'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : emailSendStatus.type === 'dup'
+                    ? 'bg-amber-50 text-amber-900 border-amber-200'
+                    : 'bg-red-50 text-red-700 border-red-200'
+                }`}
+              >
+                <span className="flex-1">{emailSendStatus.text}</span>
+                {emailSendStatus.type === 'dup' && (
+                  <button
+                    type="button"
+                    disabled={sendingEmail}
+                    onClick={() => handleSendDirectEmail(true)}
+                    className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    确认仍然重发
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <div className="flex flex-wrap gap-2">
@@ -1437,7 +1788,7 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {outreachTab !== 'email' ? (
                   cleanWaDigits(outreachLead.whatsapp) ? (
                     <a
@@ -1457,21 +1808,27 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                   ) : (
                     <span className="text-xs text-amber-700 self-center">该线索暂无 WhatsApp 号，可复制话术或先点「补录号码」</span>
                   )
-                ) : outreachLead.emails ? (
-                  <a
-                    href={`mailto:${encodeURIComponent(outreachLead.emails.split(',')[0].trim())}?subject=${encodeURIComponent(customSubject)}&body=${encodeURIComponent(customMsg)}`}
-                    onClick={() => {
-                      if (outreachLead.outreach_status === 'new') {
-                        handleStatusChange(outreachLead, 'contacted');
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
-                  >
-                    <Mail className="w-4 h-4" />
-                    调用邮箱客户端发送并标为「已发」→
-                  </a>
                 ) : (
-                  <span className="text-xs text-amber-700 self-center">该线索暂无邮箱，可先复制话术备用</span>
+                  <>
+                    {getEffectiveRecipients().length > 0 && (
+                      <a
+                        href={`mailto:${encodeURIComponent(getEffectiveRecipients()[0])}?subject=${encodeURIComponent(customSubject)}&body=${encodeURIComponent(customMsg)}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 text-[11px] font-medium"
+                        title="备用：改用电脑本地邮箱客户端打开"
+                      >
+                        本地客户端
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={sendingEmail || !emailCfg?.configured || getEffectiveRecipients().length === 0}
+                      onClick={() => handleSendDirectEmail(false)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer shadow-xs"
+                    >
+                      {sendingEmail ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      {sendingEmail ? '正在通过 API 发送...' : '通过 API 立即发送邮件'}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1541,6 +1898,109 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal 5: Direct Email Send Logs */}
+      {emailLogsOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setEmailLogsOpen(false)}>
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-5 shadow-2xl space-y-4 max-h-[88vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                  <History className="w-4 h-4 text-blue-600" />
+                  系统 API 直发邮件记录
+                </h3>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  当前通道：{emailCfg?.configured ? `${emailCfg.provider.toUpperCase()} (${emailCfg.from_email})` : '未配置'} · 今日已发{' '}
+                  {emailCfg?.today_sent ?? 0}/{emailCfg?.daily_limit ?? 35} 封
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {isAdmin && onGoSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailLogsOpen(false);
+                      onGoSettings();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <SettingsIcon className="w-3.5 h-3.5" /> 发信设置
+                  </button>
+                )}
+                <button type="button" onClick={() => setEmailLogsOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {loadingEmailLogs ? (
+                <div className="py-10 text-center text-xs text-slate-400">加载发信记录中...</div>
+              ) : emailLogs.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400 bg-slate-50 rounded-xl">
+                  暂无系统直发记录。点任意线索右侧的「发邮件」即可免客户端发出开发信。
+                </div>
+              ) : (
+                emailLogs.map((log) => {
+                  const open = expandedLogId === log.id;
+                  return (
+                    <div key={log.id} className="border border-slate-200 rounded-xl p-3 bg-white space-y-1.5 text-xs">
+                      <div
+                        className="flex items-start justify-between gap-2 cursor-pointer"
+                        onClick={() => setExpandedLogId(open ? null : log.id)}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                log.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                              }`}
+                            >
+                              {log.status === 'sent' ? '已发出' : '发送失败'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono uppercase">
+                              {log.provider}
+                            </span>
+                            {log.lead_company && <span className="font-bold text-slate-900">{log.lead_company}</span>}
+                            <span className="font-mono text-blue-700">{log.to_emails}</span>
+                            {log.attachments?.length > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-500">
+                                <Paperclip className="w-3 h-3" /> {log.attachments.length} 附件
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-slate-700 font-medium truncate">{log.subject}</div>
+                          {log.error_message && <div className="text-red-600 text-[11px]">{log.error_message}</div>}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 shrink-0">{log.created_at}</div>
+                      </div>
+                      {open && (
+                        <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                          <div className="text-[11px] text-slate-500">
+                            发件人：{log.from_email} {log.cc_emails ? `· CC: ${log.cc_emails}` : ''}
+                          </div>
+                          {log.attachments?.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {log.attachments.map((a, i) => (
+                                <span key={i} className="px-2 py-0.5 rounded bg-slate-100 text-[11px] text-slate-600">
+                                  📎 {a.filename} ({(a.size / 1024).toFixed(0)}KB)
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-700 bg-slate-50 rounded-lg p-3 max-h-60 overflow-y-auto">
+                            {log.body_text}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

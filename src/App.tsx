@@ -212,6 +212,7 @@ export function App() {
               isAdmin={isAdmin}
               onGoExcelQuote={() => setTab('excel_quote')}
               onGoCustomers={() => setTab('customers')}
+              onGoSettings={() => setTab('settings')}
             />
           )}
           {tab === 'products' && <Products isAdmin={isAdmin} onQuickQuote={openQuickQuote} />}
