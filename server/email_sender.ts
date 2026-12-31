@@ -10,7 +10,7 @@ export interface EmailAttachmentInput {
   mime_type?: string;
 }
 
-interface EmailConfigRow {
+export interface EmailConfigRow {
   id: number;
   enabled: number;
   provider: EmailProvider;
@@ -33,8 +33,8 @@ interface EmailConfigRow {
   updated_at: string;
 }
 
-const SITE_PUBLIC_URL = (process.env.SITE_PUBLIC_URL || 'https://www.dinggangpower.com').replace(/\/+$/, '');
-const SITE_SYNC_SECRET = () => String(process.env.SITE_SYNC_SECRET || '').trim();
+export const SITE_PUBLIC_URL = (process.env.SITE_PUBLIC_URL || 'https://www.dinggangpower.com').replace(/\/+$/, '');
+export const SITE_SYNC_SECRET = () => String(process.env.SITE_SYNC_SECRET || '').trim();
 const EMAIL_RE = /^[^@\s<>"']+@[^@\s<>"']+\.[^@\s<>"']{2,}$/;
 
 const OVERSEAS_SMTP_HOSTS = new Set([
@@ -106,7 +106,7 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function textToCleanBusinessHtml(plainText: string): string {
+export function textToCleanBusinessHtml(plainText: string): string {
   const normalized = String(plainText || '').replace(/\r\n/g, '\n').trim();
   const paragraphs = normalized.split(/\n{2,}/).map((para) => {
     const escaped = escapeHtml(para)
@@ -124,7 +124,7 @@ function textToCleanBusinessHtml(plainText: string): string {
   return `<!DOCTYPE html><html><body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.65;color:#1e293b;">${paragraphs.join('')}</body></html>`;
 }
 
-function getEmailConfigRow(): EmailConfigRow {
+export function getEmailConfigRow(): EmailConfigRow {
   const row = db.prepare('SELECT * FROM email_config WHERE id = 1').get() as unknown as EmailConfigRow | undefined;
   if (row) return row;
   db.prepare(`
@@ -138,14 +138,14 @@ function getEmailConfigRow(): EmailConfigRow {
   return db.prepare('SELECT * FROM email_config WHERE id = 1').get() as unknown as EmailConfigRow;
 }
 
-function getTodaySentCount(): number {
+export function getTodaySentCount(): number {
   const r = db
     .prepare("SELECT COUNT(*) as c FROM email_send_logs WHERE status = 'sent' AND date(created_at) = date('now', 'localtime')")
     .get() as { c: number } | undefined;
   return Number(r?.c || 0);
 }
 
-function isProviderConfigured(cfg: EmailConfigRow): { configured: boolean; reason: string } {
+export function isProviderConfigured(cfg: EmailConfigRow): { configured: boolean; reason: string } {
   if (!cfg.enabled) return { configured: false, reason: '邮件发信功能当前已暂停启用' };
   if (cfg.provider === 'gmail') {
     if (!EMAIL_RE.test(cfg.gmail_user || '')) return { configured: false, reason: '请先填写有效的 Gmail 邮箱地址' };
@@ -442,7 +442,7 @@ async function sendViaBrevo(params: {
   return { message_id: String(json?.messageId || '') };
 }
 
-async function dispatchEmail(
+export async function dispatchEmail(
   cfg: EmailConfigRow,
   msg: {
     to: string[];
@@ -812,6 +812,8 @@ export function registerEmailSenderRoutes(
     const leadId = b.lead_id ? Number(b.lead_id) : null;
     const customerIdInput = b.customer_id ? Number(b.customer_id) : null;
     const orderId = b.order_id ? Number(b.order_id) : null;
+    const templateId = b.template_id ? Number(b.template_id) : null;
+    const sendMode = String(b.send_mode || 'manual').trim().slice(0, 32) || 'manual';
     const forceResend = Boolean(b.force_resend);
 
     if (!toList.length) {
@@ -824,7 +826,7 @@ export function registerEmailSenderRoutes(
     // Verify lead access if lead_id specified
     let leadRow: any = null;
     if (leadId) {
-      leadRow = db.prepare('SELECT id, company_name, outreach_status, crm_customer_id, owner_id FROM lead_prospects WHERE id = ?').get(leadId);
+      leadRow = db.prepare('SELECT id, company_name, country_code, tags, outreach_status, crm_customer_id, owner_id FROM lead_prospects WHERE id = ?').get(leadId);
       if (!leadRow) return res.status(404).json({ error: '线索不存在' });
       if (!isAdmin(req) && Number(leadRow.owner_id) !== req.user!.uid) {
         return res.status(403).json({ error: '无权操作他人线索' });
@@ -924,8 +926,9 @@ export function registerEmailSenderRoutes(
           .prepare(`
             INSERT INTO email_send_logs (
               provider, from_email, to_emails, cc_emails, reply_to, subject, body_text,
-              attachments_json, status, message_id, error_message, lead_id, customer_id, order_id, user_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, '', ?, ?, ?, ?)
+              attachments_json, status, message_id, error_message, lead_id, customer_id, order_id, user_id,
+              template_id, country_code, lead_tags, send_mode
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, '', ?, ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             sent.provider,
@@ -940,7 +943,11 @@ export function registerEmailSenderRoutes(
             leadId,
             effectiveCustomerId,
             orderId,
-            req.user!.uid
+            req.user!.uid,
+            templateId,
+            leadRow?.country_code || '',
+            leadRow?.tags || '',
+            sendMode
           );
         logId = Number(info.lastInsertRowid);
 
@@ -1069,6 +1076,8 @@ export function registerEmailSenderRoutes(
     {
       name: '公司正式介绍信（海外经销商合作 · 默认推荐）',
       category: 'intro',
+      lang: 'en',
+      target_countries: 'GH,NG,KE,ZA,TZ,PH,ID,AE,SA',
       is_default: 1,
       subject: 'Factory-direct diesel generator supply for {{company}} ({{country}})',
       body: `Hello {{company}} Team,
@@ -1098,6 +1107,8 @@ Website: https://www.dinggangpower.com`,
     {
       name: '主流机型参考价对比开发信（适合询价跟进）',
       category: 'price_compare',
+      lang: 'en',
+      target_countries: '',
       is_default: 0,
       subject: 'Wholesale dealer price reference — Cummins / Perkins / Weichai gensets ({{port}})',
       body: `Hello {{company}} Team,
@@ -1118,18 +1129,98 @@ WhatsApp / Tel: +86 17711023885
 Email: dinggang4500@gmail.com
 Website: https://www.dinggangpower.com`,
     },
+    {
+      name: '公司正式介绍信（法语 · 西非法语邻国 CI/TG/BJ/CM 自动匹配）',
+      category: 'intro',
+      lang: 'fr',
+      target_countries: 'CI,TG,BJ,CM,SN',
+      is_default: 0,
+      subject: 'Partenaire usine pour groupes électrogènes diesel — {{company}} ({{country}})',
+      body: `Bonjour l'équipe {{company}},
+
+En recherchant des spécialistes d'équipements électriques à {{city}}, {{country}}, j'ai découvert votre entreprise{{brands_note_fr}}. Je vous écris de la part de Chengdu Dinggang Zhuoyue Technology Co., Ltd. (Dinggang Power) en Chine, assembleur et exportateur direct de groupes électrogènes diesel.
+
+Nous collaborons principalement avec des distributeurs locaux, revendeurs et entreprises d'ingénierie en Afrique de l'Ouest, avec des machines fiables et faciles à entretenir :
+
+- Gamme de puissance : 15 kVA à 2500 kVA (50 Hz / 60 Hz, 400/230V)
+- Motorisations disponibles : Cummins d'origine (DCEC/CCEC), Perkins, Weichai, Yuchai, Shangchai (SDEC) ainsi que notre gamme économique 4 cylindres
+- Alternateurs & configurations : Alternateurs sans balais (brushless) adaptés à votre positionnement marché — des modèles 100 % cuivre pur (Wuxi Faraday / Stamford / Leroy-Somer) aux versions commerciales économiques, toujours clairement détaillés sur chaque devis ; coffret de commande numérique avec démarrage automatique et protections, versions ouvertes, insonorisées étanches, sur remorque ou conteneurisées
+- Contrôle qualité usine : Essai de fonctionnement et vidéo de test en charge (jusqu'à 110 %) fournis avant expédition vers {{port}}
+
+Nous ne cherchons pas à remplacer immédiatement vos fournisseurs actuels : beaucoup de nos partenaires distributeurs nous utilisent d'abord comme source secondaire pour comparer les tarifs grossistes FOB/CIF {{port}} et nos délais de livraison (généralement 12 à 18 jours pour les modèles standards).
+
+Si vous pouvez m'indiquer les 2 ou 3 puissances (kVA) qui tournent le plus vite chez vous en {{country}}, je serais ravi de vous envoyer un tableau comparatif clair de nos prix usine et notre catalogue technique.
+
+Cordialement,
+
+Leo
+Export Sales | Dinggang Power
+Chengdu Dinggang Zhuoyue Technology Co., Ltd.
+WhatsApp / Tél. : +86 17711023885
+E-mail : dinggang4500@gmail.com
+Site web : https://www.dinggangpower.com`,
+    },
+    {
+      name: '5 天未回二次轻跟进（英文 · 自动轻提醒）',
+      category: 'followup',
+      lang: 'en',
+      target_countries: 'GH,NG,KE,ZA,TZ,PH,ID,AE,SA',
+      is_default: 0,
+      subject: 'Re: Factory-direct diesel generator supply for {{company}} ({{country}})',
+      body: `Hello {{company}} Team,
+
+Just following up briefly on my note from last week regarding factory-direct diesel generator supply (15kVA–2500kVA) to {{port}}.
+
+No rush at all—if you have 2 or 3 fast-moving kVA sizes you'd like to benchmark for {{country}}, simply reply with the kVA numbers (or message me on WhatsApp at +86 17711023885) and I will send a clean FOB/CIF comparison sheet for your file.
+
+Best regards,
+
+Leo
+Dinggang Power | https://www.dinggangpower.com
+WhatsApp: +86 17711023885`,
+    },
+    {
+      name: '5 天未回二次轻跟进（法语 · 西非法语国自动轻提醒）',
+      category: 'followup',
+      lang: 'fr',
+      target_countries: 'CI,TG,BJ,CM,SN',
+      is_default: 0,
+      subject: 'Re: Partenaire usine pour groupes électrogènes diesel — {{company}} ({{country}})',
+      body: `Bonjour l'équipe {{company}},
+
+Je me permets une courte relance suite à mon message de la semaine dernière concernant nos groupes électrogènes diesel en prix direct usine (15 kVA – 2500 kVA) vers {{port}}.
+
+Sans aucune urgence : si vous souhaitez comparer nos prix FOB/CIF sur 2 ou 3 puissances (kVA) très demandées en {{country}}, répondez-moi simplement avec les kVA souhaités (ou sur WhatsApp au +86 17711023885) et je vous enverrai une fiche tarifaire claire.
+
+Cordialement,
+
+Leo
+Dinggang Power | https://www.dinggangpower.com
+WhatsApp : +86 17711023885`,
+    },
   ];
 
   function ensureSeedEmailTemplates() {
-    const cnt = Number((db.prepare('SELECT COUNT(*) AS c FROM email_templates').get() as any)?.c || 0);
-    if (cnt > 0) return;
+    const existing = db.prepare('SELECT id, category, lang FROM email_templates').all() as { id: number; category: string; lang: string }[];
     db.exec('BEGIN');
     try {
       const ins = db.prepare(
-        'INSERT INTO email_templates (name, category, subject, body, is_default) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO email_templates (name, category, lang, target_countries, subject, body, is_default) VALUES (?, ?, ?, ?, ?, ?, ?)'
       );
-      for (const tpl of DEFAULT_EMAIL_TEMPLATES) {
-        ins.run(tpl.name, tpl.category, tpl.subject, tpl.body, tpl.is_default);
+      if (existing.length === 0) {
+        for (const tpl of DEFAULT_EMAIL_TEMPLATES) {
+          ins.run(tpl.name, tpl.category, tpl.lang, tpl.target_countries, tpl.subject, tpl.body, tpl.is_default);
+        }
+      } else {
+        // Non-destructively backfill newly introduced language / follow-up templates if missing
+        for (const tpl of DEFAULT_EMAIL_TEMPLATES) {
+          const alreadyHas = existing.some(
+            (e) => e.category === tpl.category && (e.lang || 'en') === tpl.lang
+          );
+          if (!alreadyHas) {
+            ins.run(tpl.name, tpl.category, tpl.lang, tpl.target_countries, tpl.subject, tpl.body, 0);
+          }
+        }
       }
       db.exec('COMMIT');
     } catch (e) {
@@ -1153,6 +1244,9 @@ Website: https://www.dinggangpower.com`,
     }));
   }
 
+  // Ensure built-in EN/FR intro & follow-up templates exist immediately on boot
+  ensureSeedEmailTemplates();
+
   app.get('/api/email/templates', requireSalesOrAdmin, (_req, res) => {
     res.json({ items: listEmailTemplates() });
   });
@@ -1162,6 +1256,8 @@ Website: https://www.dinggangpower.com`,
     const b = req.body || {};
     const name = String(b.name || '').trim();
     const category = String(b.category || 'intro').trim() || 'intro';
+    const lang = String(b.lang || 'en').trim().toLowerCase() || 'en';
+    const targetCountries = String(b.target_countries || '').trim().toUpperCase();
     const subject = String(b.subject || '').trim();
     const bodyText = String(b.body || '').trim();
     const isDefault = b.is_default ? 1 : 0;
@@ -1177,9 +1273,9 @@ Website: https://www.dinggangpower.com`,
       }
       const info = db
         .prepare(
-          "INSERT INTO email_templates (name, category, subject, body, is_default, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))"
+          "INSERT INTO email_templates (name, category, lang, target_countries, subject, body, is_default, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))"
         )
-        .run(name, category, subject, bodyText, isDefault);
+        .run(name, category, lang, targetCountries, subject, bodyText, isDefault);
       db.exec('COMMIT');
       const created = db.prepare('SELECT * FROM email_templates WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
       res.json({ ok: true, item: { ...created, is_default: Boolean(created.is_default) }, items: listEmailTemplates() });
@@ -1203,6 +1299,11 @@ Website: https://www.dinggangpower.com`,
     const b = req.body || {};
     const name = b.name !== undefined ? String(b.name).trim() : existing.name;
     const category = b.category !== undefined ? String(b.category).trim() || 'intro' : existing.category;
+    const lang = b.lang !== undefined ? String(b.lang).trim().toLowerCase() || 'en' : existing.lang || 'en';
+    const targetCountries =
+      b.target_countries !== undefined
+        ? String(b.target_countries).trim().toUpperCase()
+        : existing.target_countries || '';
     const subject = b.subject !== undefined ? String(b.subject).trim() : existing.subject;
     const bodyText = b.body !== undefined ? String(b.body).trim() : existing.body;
     const isDefault = b.is_default !== undefined ? (b.is_default ? 1 : 0) : existing.is_default;
@@ -1217,8 +1318,8 @@ Website: https://www.dinggangpower.com`,
         db.prepare('UPDATE email_templates SET is_default = 0 WHERE id != ?').run(id);
       }
       db.prepare(
-        "UPDATE email_templates SET name = ?, category = ?, subject = ?, body = ?, is_default = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
-      ).run(name, category, subject, bodyText, isDefault, id);
+        "UPDATE email_templates SET name = ?, category = ?, lang = ?, target_countries = ?, subject = ?, body = ?, is_default = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
+      ).run(name, category, lang, targetCountries, subject, bodyText, isDefault, id);
       db.exec('COMMIT');
       const updated = db.prepare('SELECT * FROM email_templates WHERE id = ?').get(id) as any;
       res.json({ ok: true, item: { ...updated, is_default: Boolean(updated.is_default) }, items: listEmailTemplates() });

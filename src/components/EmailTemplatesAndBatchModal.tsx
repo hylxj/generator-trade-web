@@ -54,6 +54,8 @@ export function renderEmailTemplate(
   const brandsText = brandsArr.length > 0 ? brandsArr.slice(0, 3).join(' / ') : 'diesel generator';
   const brandsNote =
     brandsArr.length > 0 ? `, and noticed your focus on ${brandsArr.slice(0, 3).join(' / ')} equipment` : '';
+  const brandsNoteFr =
+    brandsArr.length > 0 ? `, notamment votre activité autour des équipements ${brandsArr.slice(0, 3).join(' / ')}` : '';
 
   const preferredSkus = ['CUM-50KW-FP', 'CUM-100KW', 'CUM-200KW', 'PK-100KW', 'WC-100KW', 'YC-100KW'];
   const picks: Product[] = [];
@@ -88,6 +90,7 @@ export function renderEmailTemplate(
       .replace(/\{\{\s*city\s*\}\}/gi, city)
       .replace(/\{\{\s*country\s*\}\}/gi, countryEn)
       .replace(/\{\{\s*port\s*\}\}/gi, port)
+      .replace(/\{\{\s*brands_note_fr\s*\}\}/gi, brandsNoteFr)
       .replace(/\{\{\s*brands_note\s*\}\}/gi, brandsNote)
       .replace(/\{\{\s*brands\s*\}\}/gi, brandsText)
       .replace(/\{\{\s*price_lines\s*\}\}/gi, priceLines);
@@ -607,13 +610,13 @@ export const BatchAutoEmailModal: React.FC<BatchEmailProps> = ({
         .split(',')
         .map((s) => s.trim())
         .filter((s) => s.includes('@'));
-      if (emails.length === 0) continue;
+      if (emails.length === 0 && !lead.primary_email) continue;
       if (skipContacted && lead.outreach_status && lead.outreach_status !== 'new') continue;
       const preset = presets.find((p) => p.code === lead.country_code);
       const rendered = renderEmailTemplate(activeTemplate, lead, preset, catalogProducts);
       rows.push({
         lead,
-        email: emails[0],
+        email: lead.primary_email || emails[0],
         subject: rendered.subject,
         body: rendered.body,
         status: 'pending',
@@ -682,6 +685,8 @@ export const BatchAutoEmailModal: React.FC<BatchEmailProps> = ({
           subject: item.subject,
           body: item.body,
           lead_id: item.lead.id,
+          template_id: activeTemplate?.id,
+          send_mode: 'batch',
           force_resend: false,
           attachments: attachments.map((a) => ({
             filename: a.filename,

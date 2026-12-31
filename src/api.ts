@@ -12,6 +12,10 @@ import type {
   EmailProvider,
   EmailSendLog,
   EmailTemplate,
+  EmailSchedulerConfig,
+  EmailSchedulerState,
+  EmailReplyItem,
+  EmailAnalyticsData,
   LeadCountryPreset,
   LeadProspect,
   LeadSearchLog,
@@ -336,12 +340,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ serper_api_key }),
     }),
-  getLeads: (params?: { country?: string; grade?: string; status?: string; contact?: string; q?: string }) => {
+  getLeads: (params?: { country?: string; grade?: string; status?: string; contact?: string; tag?: string; q?: string }) => {
     const sp = new URLSearchParams();
     if (params?.country && params.country !== 'ALL') sp.set('country', params.country);
     if (params?.grade && params.grade !== 'ALL') sp.set('grade', params.grade);
     if (params?.status && params.status !== 'ALL') sp.set('status', params.status);
     if (params?.contact && params.contact !== 'ALL') sp.set('contact', params.contact);
+    if (params?.tag && params.tag !== 'ALL') sp.set('tag', params.tag);
     if (params?.q?.trim()) sp.set('q', params.q.trim());
     const qs = sp.toString();
     return request<{
@@ -353,11 +358,20 @@ export const api = {
         with_email: number;
         in_crm: number;
         contacted: number;
+        replied?: number;
         pending_enrich: number;
+        eligible_auto?: number;
+        excluded_count?: number;
       };
       countries: { country_code: string; country_name: string; cnt: number }[];
+      tag_counts?: Record<string, number>;
     }>(`/api/leads${qs ? `?${qs}` : ''}`);
   },
+  retagAllLeads: (country_code?: string) =>
+    request<{ ok: boolean; processed: number; s_tier: number; a_tier: number; excluded: number }>('/api/leads/retag-all', {
+      method: 'POST',
+      body: JSON.stringify({ country_code: country_code || 'ALL' }),
+    }),
   searchLeads: (data: {
     country_code: string;
     city?: string;
@@ -389,7 +403,21 @@ export const api = {
     }),
   updateLead: (
     id: number,
-    data: Partial<Pick<LeadProspect, 'whatsapp' | 'phone' | 'emails' | 'outreach_status' | 'notes' | 'quality_grade'>>
+    data: Partial<
+      Pick<
+        LeadProspect,
+        | 'whatsapp'
+        | 'phone'
+        | 'emails'
+        | 'primary_email'
+        | 'tags'
+        | 'auto_send_excluded'
+        | 'exclude_reason'
+        | 'outreach_status'
+        | 'notes'
+        | 'quality_grade'
+      >
+    >
   ) =>
     request<LeadProspect>(`/api/leads/${id}`, {
       method: 'PATCH',
@@ -554,6 +582,8 @@ export const api = {
     lead_id?: number;
     customer_id?: number;
     order_id?: number;
+    template_id?: number;
+    send_mode?: string;
     force_resend?: boolean;
     attachments?: { filename: string; content_base64: string; mime_type?: string }[];
   }) => {
@@ -625,4 +655,35 @@ export const api = {
     request<{ ok: boolean; items: EmailTemplate[] }>(`/api/email/templates/${id}`, {
       method: 'DELETE',
     }),
+
+  // Automated Email Scheduler, IMAP Reply Inbox & Analytics
+  getEmailScheduler: () => request<EmailSchedulerState>('/api/email/scheduler'),
+  updateEmailScheduler: (data: Partial<EmailSchedulerConfig>) =>
+    request<{ ok: boolean; enabled: boolean }>('/api/email/scheduler', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  getEmailReplies: (type: 'all' | 'reply' | 'bounce' = 'all') =>
+    request<{
+      items: EmailReplyItem[];
+      counts: { total: number; unread_replies: number; reply_count: number; bounce_count: number };
+      last_imap_sync_at: string;
+      imap_ready: { ok: boolean; reason?: string };
+    }>(`/api/email/replies?type=${encodeURIComponent(type)}`),
+  syncEmailReplies: (since_days = 14) =>
+    request<{ ok: boolean; fetched: number; new_replies: number; new_bounces: number; synced_at: string; error?: string }>(
+      '/api/email/replies/sync',
+      { method: 'POST', body: JSON.stringify({ since_days }) }
+    ),
+  updateEmailReply: (id: number, data: { is_read?: boolean; handled_status?: string }) =>
+    request<{ ok: boolean }>(`/api/email/replies/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  replyToCustomerEmail: (id: number, data: { subject?: string; body: string }) =>
+    request<{ ok: boolean; message_id: string }>(`/api/email/replies/${id}/reply`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getEmailAnalytics: () => request<EmailAnalyticsData>('/api/email/analytics'),
 };

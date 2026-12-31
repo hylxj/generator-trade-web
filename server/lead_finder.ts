@@ -11,6 +11,8 @@ export interface CountryPreset {
   gl: string;
   name_cn: string;
   name_en: string;
+  lang: 'en' | 'fr' | 'es';
+  utc_offset: number;
   calling_code: string;
   mobile_prefixes: string[];
   cities: string[];
@@ -26,6 +28,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'gh',
     name_cn: '加纳',
     name_en: 'Ghana',
+    lang: 'en',
+    utc_offset: 0,
     calling_code: '233',
     mobile_prefixes: ['20', '23', '24', '25', '26', '27', '28', '50', '53', '54', '55', '56', '57', '59'],
     cities: ['Accra', 'Tema', 'Kumasi', 'Takoradi', 'Tamale'],
@@ -48,15 +52,107 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'ng',
     name_cn: '尼日利亚',
     name_en: 'Nigeria',
+    lang: 'en',
+    utc_offset: 1,
     calling_code: '234',
     mobile_prefixes: ['70', '80', '81', '90', '91'],
     cities: ['Lagos', 'Abuja', 'Port Harcourt', 'Kano', 'Ibadan'],
     port_of_discharge: 'Apapa / Tin Can Port, Lagos, Nigeria',
     domain_tld: '.com.ng',
-    default_maps_keywords: ['diesel generator supplier', 'generator dealer', 'industrial generator'],
+    default_maps_keywords: ['diesel generator supplier', 'generator dealer', 'industrial generator', 'generator rental'],
     default_web_queries: [
       'diesel generator dealer Lagos Nigeria whatsapp',
-      'diesel generator distributor Nigeria contact',
+      'diesel generator distributor Nigeria contact email',
+    ],
+  },
+  {
+    code: 'CI',
+    gl: 'ci',
+    name_cn: '科特迪瓦',
+    name_en: "Cote d'Ivoire",
+    lang: 'fr',
+    utc_offset: 0,
+    calling_code: '225',
+    mobile_prefixes: ['01', '05', '07'],
+    cities: ['Abidjan', 'San-Pedro', 'Bouake'],
+    port_of_discharge: "Abidjan Port, Cote d'Ivoire",
+    domain_tld: '.ci',
+    default_maps_keywords: ['groupe electrogene', 'vente groupe electrogene', 'diesel generator supplier'],
+    default_web_queries: [
+      'groupe electrogene diesel Abidjan contact email',
+      'fournisseur groupe electrogene Cote d Ivoire whatsapp',
+    ],
+  },
+  {
+    code: 'TG',
+    gl: 'tg',
+    name_cn: '多哥',
+    name_en: 'Togo',
+    lang: 'fr',
+    utc_offset: 0,
+    calling_code: '228',
+    mobile_prefixes: ['70', '79', '90', '91', '92', '93', '96', '97', '98', '99'],
+    cities: ['Lome', 'Kara', 'Sokode'],
+    port_of_discharge: 'Lome Port, Togo',
+    domain_tld: '.tg',
+    default_maps_keywords: ['groupe electrogene', 'vente groupe electrogene', 'diesel generator supplier'],
+    default_web_queries: [
+      'groupe electrogene Lome Togo contact email',
+      'diesel generator supplier Lome Togo',
+    ],
+  },
+  {
+    code: 'BJ',
+    gl: 'bj',
+    name_cn: '贝宁',
+    name_en: 'Benin',
+    lang: 'fr',
+    utc_offset: 1,
+    calling_code: '229',
+    mobile_prefixes: ['01', '40', '41', '50', '51', '52', '53', '54', '55', '56', '57', '58', '59', '60', '61', '62', '63', '64', '65', '66', '67', '68', '69', '90', '91', '94', '95', '96', '97', '98', '99'],
+    cities: ['Cotonou', 'Porto-Novo', 'Parakou'],
+    port_of_discharge: 'Cotonou Port, Benin',
+    domain_tld: '.bj',
+    default_maps_keywords: ['groupe electrogene', 'vente groupe electrogene', 'diesel generator supplier'],
+    default_web_queries: [
+      'groupe electrogene Cotonou Benin contact email',
+      'diesel generator supplier Cotonou Benin',
+    ],
+  },
+  {
+    code: 'CM',
+    gl: 'cm',
+    name_cn: '喀麦隆',
+    name_en: 'Cameroon',
+    lang: 'fr',
+    utc_offset: 1,
+    calling_code: '237',
+    mobile_prefixes: ['6'],
+    cities: ['Douala', 'Yaounde', 'Bafoussam', 'Limbe'],
+    port_of_discharge: 'Douala Port, Cameroon',
+    domain_tld: '.cm',
+    default_maps_keywords: ['groupe electrogene', 'diesel generator supplier', 'vente groupe electrogene'],
+    default_web_queries: [
+      'groupe electrogene Douala Cameroun contact email',
+      'diesel generator supplier Douala Yaounde Cameroon',
+    ],
+  },
+  {
+    code: 'SN',
+    gl: 'sn',
+    name_cn: '塞内加尔',
+    name_en: 'Senegal',
+    lang: 'fr',
+    utc_offset: 0,
+    calling_code: '221',
+    mobile_prefixes: ['70', '75', '76', '77', '78'],
+    cities: ['Dakar', 'Thies', 'Touba'],
+    port_of_discharge: 'Dakar Port, Senegal',
+    domain_tld: '.sn',
+    default_maps_keywords: ['groupe electrogene', 'vente groupe electrogene', 'diesel generator supplier'],
+    default_web_queries: [
+      'groupe electrogene Dakar Senegal contact email',
+      'fournisseur groupe electrogene Dakar Senegal',
     ],
   },
   {
@@ -64,6 +160,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'ke',
     name_cn: '肯尼亚',
     name_en: 'Kenya',
+    lang: 'en',
+    utc_offset: 3,
     calling_code: '254',
     mobile_prefixes: ['7', '1'],
     cities: ['Nairobi', 'Mombasa', 'Kisumu', 'Eldoret'],
@@ -80,6 +178,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'za',
     name_cn: '南非',
     name_en: 'South Africa',
+    lang: 'en',
+    utc_offset: 2,
     calling_code: '27',
     mobile_prefixes: ['6', '7', '8'],
     cities: ['Johannesburg', 'Cape Town', 'Durban', 'Pretoria'],
@@ -96,6 +196,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'tz',
     name_cn: '坦桑尼亚',
     name_en: 'Tanzania',
+    lang: 'en',
+    utc_offset: 3,
     calling_code: '255',
     mobile_prefixes: ['6', '7'],
     cities: ['Dar es Salaam', 'Arusha', 'Mwanza'],
@@ -105,23 +207,12 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     default_web_queries: ['diesel generator dealer Dar es Salaam Tanzania whatsapp'],
   },
   {
-    code: 'CI',
-    gl: 'ci',
-    name_cn: '科特迪瓦',
-    name_en: "Cote d'Ivoire",
-    calling_code: '225',
-    mobile_prefixes: ['01', '05', '07'],
-    cities: ['Abidjan', 'San-Pedro', 'Bouake'],
-    port_of_discharge: 'Abidjan Port, Cote d\'Ivoire',
-    domain_tld: '.ci',
-    default_maps_keywords: ['groupe electrogene', 'diesel generator supplier'],
-    default_web_queries: ['groupe electrogene diesel Abidjan whatsapp contact'],
-  },
-  {
     code: 'PH',
     gl: 'ph',
     name_cn: '菲律宾',
     name_en: 'Philippines',
+    lang: 'en',
+    utc_offset: 8,
     calling_code: '63',
     mobile_prefixes: ['9'],
     cities: ['Manila', 'Cebu', 'Davao', 'Quezon City'],
@@ -135,6 +226,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'id',
     name_cn: '印度尼西亚',
     name_en: 'Indonesia',
+    lang: 'en',
+    utc_offset: 7,
     calling_code: '62',
     mobile_prefixes: ['8'],
     cities: ['Jakarta', 'Surabaya', 'Medan', 'Balikpapan'],
@@ -148,6 +241,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'ae',
     name_cn: '阿联酋',
     name_en: 'UAE',
+    lang: 'en',
+    utc_offset: 4,
     calling_code: '971',
     mobile_prefixes: ['5'],
     cities: ['Dubai', 'Sharjah', 'Abu Dhabi'],
@@ -161,6 +256,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'sa',
     name_cn: '沙特阿拉伯',
     name_en: 'Saudi Arabia',
+    lang: 'en',
+    utc_offset: 3,
     calling_code: '966',
     mobile_prefixes: ['5'],
     cities: ['Riyadh', 'Jeddah', 'Dammam'],
@@ -174,6 +271,8 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     gl: 'pe',
     name_cn: '秘鲁',
     name_en: 'Peru',
+    lang: 'es',
+    utc_offset: -5,
     calling_code: '51',
     mobile_prefixes: ['9'],
     cities: ['Lima', 'Arequipa', 'Trujillo'],
@@ -220,6 +319,19 @@ const EXCLUDED_DOMAIN_PARTS = [
   'zoominfo.com',
   'dnb.com',
   'yellowpages.',
+  'instagram.com',
+  'facebook.com',
+  'fb.com',
+  'linkedin.com',
+  'twitter.com',
+  'x.com',
+  'jiji.',
+  'tonaton.com',
+  'jumia.',
+  'konga.com',
+  'expat-dakar.com',
+  'coinafrique.com',
+  'goafricaonline.com',
 ];
 
 const GENERATOR_BRAND_PATTERNS: Array<{ label: string; re: RegExp }> = [
@@ -694,6 +806,267 @@ export interface LeadCandidate {
   snippet: string;
 }
 
+const FREE_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'yahoo.fr',
+  'yahoo.co.uk',
+  'hotmail.com',
+  'hotmail.fr',
+  'outlook.com',
+  'live.com',
+  'icloud.com',
+  'aol.com',
+  'protonmail.com',
+  'ymail.com',
+]);
+
+const OFFICIAL_OEM_PATTERNS = [
+  /\bcummins\s+(ghana|nigeria|west\s+africa|africa|south\s+africa|kenya|limited|ltd)\b/i,
+  /\bmantrac\b/i,
+  /\btractafric\b/i,
+  /\bcfao\s+(equipment|motors|mobility)\b/i,
+  /\bjmg\b.*\b(official|fg\s*wilson|perkins)\b/i,
+  /\bmikano\s+international\b/i,
+  /\bjubaili\s+bros\b/i,
+  /\bcaterpillar\b/i,
+  /\bperkins\s+(engines|africa)\b/i,
+  /\bcat\s+dealer\b/i,
+];
+
+const OFFICIAL_OEM_DOMAINS = new Set([
+  'cummins.com',
+  'cat.com',
+  'caterpillar.com',
+  'perkins.com',
+  'fgwilson.com',
+  'kohler.com',
+  'mantracgroup.com',
+  'tractafric-equipment.com',
+  'cfao-equipment.com',
+  'jubailibros.com',
+  'mikano-intl.com',
+  'jmglimited.com',
+  'jmgghana.com',
+]);
+
+const SOCIAL_NOISE_DOMAINS = ['instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'tiktok.com', 'twitter.com', 'x.com', 'youtube.com', 'jiji.', 'tonaton.', 'jumia.', 'goafricaonline.'];
+
+export function pickPrimaryEmail(lead: {
+  emails?: string;
+  domain?: string;
+  website?: string;
+  country_code?: string;
+  company_name?: string;
+}): string {
+  const rawList = String(lead.emails || '')
+    .split(/[,;\s]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(s));
+  const unique = Array.from(new Set(rawList)).filter((addr) => {
+    const dom = addr.split('@')[1] || '';
+    if (BAD_EMAIL_DOMAINS.some((b) => dom === b || dom.endsWith(`.${b}`))) return false;
+    if (/^(no-?reply|donotreply|bounce|mailer-daemon|postmaster|abuse|privacy|legal|careers|hr|jobs)@/i.test(addr)) return false;
+    return true;
+  });
+  if (unique.length === 0) return '';
+
+  const siteDom = String(lead.domain || extractDomain(lead.website || '')).toLowerCase().replace(/^www\./, '');
+  const countryHint = getCountryPreset(lead.country_code).name_en.toLowerCase().replace(/[^a-z]/g, '');
+  const compTokens = String(lead.company_name || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 4 && !['limited', 'company', 'power', 'generator', 'generators', 'diesel', 'energy', 'solutions', 'services', 'ghana', 'nigeria', 'group', 'enterprise', 'trading'].includes(t));
+
+  const scoreEmail = (addr: string): number => {
+    const [local, dom] = addr.split('@');
+    let score = 0;
+    if (siteDom && (dom === siteDom || dom.endsWith(`.${siteDom}`) || siteDom.endsWith(`.${dom}`))) {
+      score += 100;
+    } else if (compTokens.some((tok) => dom.includes(tok))) {
+      score += 65;
+    }
+    if (!FREE_EMAIL_DOMAINS.has(dom)) score += 25;
+    if (countryHint && (dom.includes(countryHint) || local.includes(countryHint))) score += 15;
+    if (/^(sales|export|info|contact|enquir|inquir|commercial|ventes|direction|admin|hello|ask)/i.test(local)) score += 12;
+    if (local.includes('support') || local.includes('billing')) score -= 5;
+    return score;
+  };
+
+  unique.sort((a, b) => scoreEmail(b) - scoreEmail(a));
+  return unique[0] || '';
+}
+
+export function classifyAndTagLead(lead: {
+  company_name?: string;
+  country_code?: string;
+  website?: string;
+  domain?: string;
+  phone?: string;
+  whatsapp?: string;
+  emails?: string;
+  primary_email?: string;
+  brands_detected?: string;
+  category?: string;
+  snippet?: string;
+  quality_score?: number;
+  tags?: string;
+  auto_send_excluded?: number;
+  exclude_reason?: string;
+}): {
+  primary_email: string;
+  tags: string;
+  auto_send_excluded: number;
+  exclude_reason: string;
+} {
+  const preset = getCountryPreset(lead.country_code);
+  const dom = String(lead.domain || extractDomain(lead.website || '')).toLowerCase().replace(/^www\./, '');
+  const primaryEmail = pickPrimaryEmail(lead);
+  const existingTags = String(lead.tags || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const wasBounced = existingTags.includes('邮箱退信') || String(lead.exclude_reason || '').includes('退信');
+  const wasManualExcluded = String(lead.exclude_reason || '').includes('手动');
+
+  const fullText = `${lead.company_name || ''} ${lead.category || ''} ${lead.snippet || ''} ${dom}`;
+  const isSocialNoise =
+    SOCIAL_NOISE_DOMAINS.some((s) => dom.includes(s)) ||
+    /^no matter your location/i.test(String(lead.company_name || '').trim()) ||
+    String(lead.company_name || '').trim().length > 90;
+
+  const isOfficialOem =
+    OFFICIAL_OEM_DOMAINS.has(dom) ||
+    OFFICIAL_OEM_PATTERNS.some((re) => re.test(fullText));
+
+  const tags: string[] = [];
+  let excluded = 0;
+  let excludeReason = '';
+
+  // 1. Role tag
+  if (isSocialNoise) {
+    tags.push('社媒噪点');
+    excluded = 1;
+    excludeReason = '社媒/目录噪点';
+  } else if (isOfficialOem) {
+    tags.push('品牌官方代理/原厂');
+    excluded = 1;
+    excludeReason = '品牌原厂/官方总代（暂排除自动群发）';
+  } else if (/\b(rental|hire|leasing|location\s+de\s+groupes?|temporary\s+power|event\s+power)\b/i.test(fullText)) {
+    tags.push('设备租赁商');
+  } else if (/\b(engineering|contractor|contracting|mep|epc|electrical\s+services|solar|energy\s+solutions|power\s+solutions|g[eé]nie\s+[eé]lectrique|installation)\b/i.test(fullText)) {
+    tags.push('机电工程商');
+  } else if (/\b(spare\s+parts|repair|overhaul|rewind|service\s+center|parts\s+depot|maintenance\s+services|d[eé]pannage)\b/i.test(fullText)) {
+    tags.push('维保配件商');
+  } else {
+    tags.push('独立经销商');
+  }
+
+  // 2. Brand inclination tag
+  const brands = String(lead.brands_detected || '').toLowerCase();
+  if (brands.includes('cummins')) tags.push('康明斯系');
+  if (brands.includes('perkins')) tags.push('帕金斯系');
+  if (/(weichai|yuchai|shangchai|ricardo|weifang)/.test(brands)) tags.push('国产主力');
+  if (/(cat|fg wilson|sdmo|kohler|volvo|denyo)/.test(brands)) tags.push('欧美大牌');
+  if (!brands) tags.push('多品牌/未标明');
+
+  // 3. Language region tag
+  tags.push(preset.lang === 'fr' ? '法语区' : preset.lang === 'es' ? '西语区' : '英语区');
+
+  // 4. Channel & email quality tag
+  const hasWa = Boolean(String(lead.whatsapp || '').trim());
+  const emailDom = primaryEmail.split('@')[1] || '';
+  if (primaryEmail) {
+    if (!FREE_EMAIL_DOMAINS.has(emailDom)) {
+      tags.push('企业域名邮箱');
+    } else {
+      tags.push('免费邮箱');
+    }
+    tags.push(hasWa ? '双通道(邮箱+WA)' : '仅邮箱');
+  } else if (hasWa) {
+    tags.push('仅WhatsApp');
+  } else {
+    tags.push('待补联系方式');
+  }
+
+  if (wasBounced) {
+    tags.push('邮箱退信');
+    excluded = 1;
+    excludeReason = '邮箱退信/无效';
+  } else if (wasManualExcluded && lead.auto_send_excluded === 1) {
+    excluded = 1;
+    excludeReason = lead.exclude_reason || '手动排除';
+  }
+
+  // 5. Priority tier tag
+  if (excluded) {
+    tags.push('X-暂不群发');
+  } else if (
+    primaryEmail &&
+    (tags.includes('独立经销商') || tags.includes('机电工程商') || tags.includes('设备租赁商')) &&
+    (tags.includes('企业域名邮箱') || Number(lead.quality_score || 0) >= 80)
+  ) {
+    tags.push('S-高优目标');
+  } else if (primaryEmail) {
+    tags.push('A-常规开发');
+  } else {
+    tags.push('B-仅WA/待补邮箱');
+  }
+
+  // Keep any user-added custom tags that don't collide with managed auto tags
+  const managedSet = new Set([
+    '社媒噪点', '品牌官方代理/原厂', '设备租赁商', '机电工程商', '维保配件商', '独立经销商',
+    '康明斯系', '帕金斯系', '国产主力', '欧美大牌', '多品牌/未标明',
+    '英语区', '法语区', '西语区',
+    '企业域名邮箱', '免费邮箱', '双通道(邮箱+WA)', '仅邮箱', '仅WhatsApp', '待补联系方式', '邮箱退信',
+    'X-暂不群发', 'S-高优目标', 'A-常规开发', 'B-仅WA/待补邮箱',
+  ]);
+  for (const t of existingTags) {
+    if (!managedSet.has(t) && !tags.includes(t)) tags.push(t);
+  }
+
+  return {
+    primary_email: primaryEmail,
+    tags: Array.from(new Set(tags)).join(','),
+    auto_send_excluded: excluded,
+    exclude_reason: excludeReason,
+  };
+}
+
+export function retagAllLeads(countryCode?: string): { processed: number; s_tier: number; a_tier: number; excluded: number } {
+  const rows = (
+    countryCode && countryCode !== 'ALL'
+      ? db.prepare('SELECT * FROM lead_prospects WHERE country_code = ?').all(countryCode)
+      : db.prepare('SELECT * FROM lead_prospects').all()
+  ) as any[];
+  let sTier = 0;
+  let aTier = 0;
+  let excluded = 0;
+
+  db.exec('BEGIN');
+  try {
+    const upd = db.prepare(`
+      UPDATE lead_prospects SET
+        primary_email = ?, tags = ?, auto_send_excluded = ?, exclude_reason = ?,
+        updated_at = datetime('now', 'localtime')
+      WHERE id = ?
+    `);
+    for (const row of rows) {
+      const c = classifyAndTagLead(row);
+      upd.run(c.primary_email, c.tags, c.auto_send_excluded, c.exclude_reason, row.id);
+      if (c.auto_send_excluded) excluded += 1;
+      else if (c.tags.includes('S-高优目标')) sTier += 1;
+      else if (c.tags.includes('A-常规开发')) aTier += 1;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
+  return { processed: rows.length, s_tier: sTier, a_tier: aTier, excluded };
+}
+
 export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id: number; inserted: boolean } {
   const preset = getCountryPreset(cand.country_code);
   const website = normalizeUrl(cand.website);
@@ -735,15 +1108,30 @@ export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id:
       country_code: existing.country_code || cand.country_code,
     });
 
+    const tagged = classifyAndTagLead({
+      ...existing,
+      company_name: existing.company_name || cand.company_name,
+      website: nextWebsite,
+      domain: nextDomain,
+      phone: nextPhone,
+      whatsapp: nextWa,
+      emails: nextEmails,
+      brands_detected: nextBrands,
+      category: existing.category || cand.category,
+      snippet: existing.snippet || cand.snippet,
+      quality_score: scored.score,
+    });
+
     db.prepare(`
       UPDATE lead_prospects SET
         city = CASE WHEN city = '' THEN ? ELSE city END,
         address = CASE WHEN address = '' THEN ? ELSE address END,
-        website = ?, domain = ?, phone = ?, whatsapp = ?, emails = ?, brands_detected = ?,
+        website = ?, domain = ?, phone = ?, whatsapp = ?, emails = ?, primary_email = ?, brands_detected = ?,
         category = CASE WHEN category = '' THEN ? ELSE category END,
         rating = ?, review_count = ?, source_type = ?,
         snippet = CASE WHEN length(?) > length(snippet) THEN ? ELSE snippet END,
         quality_grade = ?, quality_score = ?,
+        tags = ?, auto_send_excluded = ?, exclude_reason = ?,
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `).run(
@@ -754,6 +1142,7 @@ export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id:
       nextPhone,
       nextWa,
       nextEmails,
+      tagged.primary_email,
       nextBrands,
       cand.category || '',
       nextRating,
@@ -763,6 +1152,9 @@ export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id:
       cand.snippet || '',
       scored.grade,
       scored.score,
+      tagged.tags,
+      tagged.auto_send_excluded,
+      tagged.exclude_reason,
       existing.id
     );
     return { id: existing.id, inserted: false };
@@ -781,15 +1173,29 @@ export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id:
     country_code: cand.country_code,
   });
 
+  const tagged = classifyAndTagLead({
+    company_name: cand.company_name,
+    country_code: cand.country_code,
+    website,
+    domain,
+    phone,
+    whatsapp,
+    emails: cand.emails,
+    brands_detected: cand.brands_detected,
+    category: cand.category,
+    snippet: cand.snippet,
+    quality_score: scored.score,
+  });
+
   const enrichStatus = website ? 'pending' : 'skipped';
   const info = db
     .prepare(`
       INSERT INTO lead_prospects (
         dedup_key, company_name, country_code, country_name, city, address,
-        website, domain, phone, whatsapp, emails, brands_detected, category,
+        website, domain, phone, whatsapp, emails, primary_email, brands_detected, category,
         rating, review_count, source_type, source_query, source_url, snippet,
-        quality_grade, quality_score, enrich_status, owner_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quality_grade, quality_score, tags, auto_send_excluded, exclude_reason, enrich_status, owner_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       dedupKey,
@@ -803,6 +1209,7 @@ export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id:
       phone,
       whatsapp,
       cand.emails || '',
+      tagged.primary_email,
       cand.brands_detected || '',
       cand.category || '',
       Number(cand.rating || 0),
@@ -813,6 +1220,9 @@ export function upsertLeadCandidate(cand: LeadCandidate, ownerId: number): { id:
       (cand.snippet || '').slice(0, 600),
       scored.grade,
       scored.score,
+      tagged.tags,
+      tagged.auto_send_excluded,
+      tagged.exclude_reason,
       enrichStatus,
       ownerId
     );
@@ -894,13 +1304,35 @@ export async function enrichSingleLead(leadId: number): Promise<any> {
     country_code: lead.country_code,
   });
 
+  const tagged = classifyAndTagLead({
+    ...lead,
+    phone: nextPhone,
+    whatsapp: nextWa,
+    emails: nextEmails,
+    brands_detected: nextBrands,
+    quality_score: scored.score,
+  });
+
   db.prepare(`
     UPDATE lead_prospects SET
-      phone = ?, whatsapp = ?, emails = ?, brands_detected = ?,
-      quality_grade = ?, quality_score = ?, enrich_status = 'done',
+      phone = ?, whatsapp = ?, emails = ?, primary_email = ?, brands_detected = ?,
+      quality_grade = ?, quality_score = ?, tags = ?, auto_send_excluded = ?, exclude_reason = ?,
+      enrich_status = 'done',
       updated_at = datetime('now', 'localtime')
     WHERE id = ?
-  `).run(nextPhone, nextWa, nextEmails, nextBrands, scored.grade, scored.score, leadId);
+  `).run(
+    nextPhone,
+    nextWa,
+    nextEmails,
+    tagged.primary_email,
+    nextBrands,
+    scored.grade,
+    scored.score,
+    tagged.tags,
+    tagged.auto_send_excluded,
+    tagged.exclude_reason,
+    leadId
+  );
 
   return db.prepare('SELECT * FROM lead_prospects WHERE id = ?').get(leadId);
 }
@@ -1381,6 +1813,7 @@ export function registerLeadFinderRoutes(
     const grade = String(req.query.grade || 'ALL').trim().toUpperCase();
     const status = String(req.query.status || 'ALL').trim();
     const contactFilter = String(req.query.contact || 'ALL').trim();
+    const tagFilter = String(req.query.tag || 'ALL').trim();
 
     const where: string[] = [];
     const params: any[] = [];
@@ -1396,6 +1829,16 @@ export function registerLeadFinderRoutes(
       where.push('outreach_status = ?');
       params.push(status);
     }
+    if (tagFilter && tagFilter !== 'ALL') {
+      if (tagFilter === '__ELIGIBLE__') {
+        where.push("auto_send_excluded = 0 AND primary_email != ''");
+      } else if (tagFilter === '__EXCLUDED__') {
+        where.push('auto_send_excluded = 1');
+      } else {
+        where.push("(',' || tags || ',') LIKE ?");
+        params.push(`%,${tagFilter},%`);
+      }
+    }
     if (contactFilter === 'whatsapp') {
       where.push("whatsapp != ''");
     } else if (contactFilter === 'email') {
@@ -1407,15 +1850,15 @@ export function registerLeadFinderRoutes(
     }
     if (q) {
       where.push(
-        '(company_name LIKE ? OR city LIKE ? OR website LIKE ? OR whatsapp LIKE ? OR phone LIKE ? OR emails LIKE ? OR brands_detected LIKE ? OR notes LIKE ?)'
+        '(company_name LIKE ? OR city LIKE ? OR website LIKE ? OR whatsapp LIKE ? OR phone LIKE ? OR emails LIKE ? OR primary_email LIKE ? OR brands_detected LIKE ? OR tags LIKE ? OR notes LIKE ?)'
       );
       const like = `%${q}%`;
-      params.push(like, like, like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like, like, like);
     }
 
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = db
-      .prepare(`SELECT * FROM lead_prospects ${whereSql} ORDER BY quality_score DESC, id DESC LIMIT 500`)
+      .prepare(`SELECT * FROM lead_prospects ${whereSql} ORDER BY auto_send_excluded ASC, quality_score DESC, id DESC LIMIT 500`)
       .all(...params);
 
     const statsWhere = country && country !== 'ALL' ? 'WHERE country_code = ?' : '';
@@ -1429,17 +1872,37 @@ export function registerLeadFinderRoutes(
           SUM(CASE WHEN emails != '' THEN 1 ELSE 0 END) as with_email,
           SUM(CASE WHEN crm_customer_id IS NOT NULL THEN 1 ELSE 0 END) as in_crm,
           SUM(CASE WHEN outreach_status IN ('contacted', 'replied', 'qualified') THEN 1 ELSE 0 END) as contacted,
-          SUM(CASE WHEN website != '' AND enrich_status = 'pending' THEN 1 ELSE 0 END) as pending_enrich
+          SUM(CASE WHEN outreach_status = 'replied' THEN 1 ELSE 0 END) as replied,
+          SUM(CASE WHEN website != '' AND enrich_status = 'pending' THEN 1 ELSE 0 END) as pending_enrich,
+          SUM(CASE WHEN auto_send_excluded = 0 AND primary_email != '' THEN 1 ELSE 0 END) as eligible_auto,
+          SUM(CASE WHEN auto_send_excluded = 1 THEN 1 ELSE 0 END) as excluded_count
         FROM lead_prospects
         ${statsWhere}
       `)
       .get(...statsParams);
 
+    const tagRows = db
+      .prepare(`SELECT tags FROM lead_prospects ${statsWhere}`)
+      .all(...statsParams) as { tags: string }[];
+    const tagCounts: Record<string, number> = {};
+    for (const tr of tagRows) {
+      for (const t of String(tr.tags || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+        tagCounts[t] = (tagCounts[t] || 0) + 1;
+      }
+    }
+
     const countries = db
       .prepare('SELECT country_code, country_name, COUNT(*) as cnt FROM lead_prospects GROUP BY country_code, country_name ORDER BY cnt DESC')
       .all();
 
-    res.json({ items: rows, stats, countries });
+    res.json({ items: rows, stats, countries, tag_counts: tagCounts });
+  });
+
+  // 2b. Re-run smart tagging & primary email cleaning on all leads
+  app.post('/api/leads/retag-all', requireSalesOrAdmin, (req, res) => {
+    const country = String(req.body?.country_code || 'ALL').trim().toUpperCase();
+    const result = retagAllLeads(country);
+    res.json({ ok: true, ...result });
   });
 
   // 3. Run Serper Search (Google Maps + Google Search + auto website enrich)
@@ -1527,12 +1990,63 @@ export function registerLeadFinderRoutes(
     });
     const nextGrade = b.quality_grade || scored.grade;
 
+    const nextExcluded =
+      b.auto_send_excluded !== undefined ? (b.auto_send_excluded ? 1 : 0) : Number(existing.auto_send_excluded || 0);
+    const nextExcludeReason =
+      b.exclude_reason !== undefined
+        ? String(b.exclude_reason)
+        : b.auto_send_excluded !== undefined
+        ? nextExcluded
+          ? '手动排除自动发信'
+          : ''
+        : existing.exclude_reason || '';
+
+    const autoTagged = classifyAndTagLead({
+      ...existing,
+      phone: nextPhone,
+      whatsapp: nextWa,
+      emails: nextEmails,
+      quality_score: scored.score,
+      tags: b.tags !== undefined ? String(b.tags) : existing.tags,
+      auto_send_excluded: nextExcluded,
+      exclude_reason: nextExcludeReason,
+    });
+
+    const nextPrimaryEmail =
+      b.primary_email !== undefined
+        ? String(b.primary_email).trim().toLowerCase()
+        : autoTagged.primary_email;
+    const nextTags =
+      b.tags !== undefined
+        ? String(b.tags)
+            .split(/[,，]+/)
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .join(',')
+        : autoTagged.tags;
+
     db.prepare(`
       UPDATE lead_prospects SET
-        whatsapp = ?, phone = ?, emails = ?, outreach_status = ?, contacted_at = ?,
+        whatsapp = ?, phone = ?, emails = ?, primary_email = ?, tags = ?,
+        auto_send_excluded = ?, exclude_reason = ?,
+        outreach_status = ?, contacted_at = ?,
         notes = ?, quality_grade = ?, quality_score = ?, updated_at = datetime('now', 'localtime')
       WHERE id = ?
-    `).run(nextWa, nextPhone, nextEmails, nextStatus, nextContactedAt, nextNotes, nextGrade, scored.score, id);
+    `).run(
+      nextWa,
+      nextPhone,
+      nextEmails,
+      nextPrimaryEmail,
+      nextTags,
+      nextExcluded,
+      nextExcludeReason,
+      nextStatus,
+      nextContactedAt,
+      nextNotes,
+      nextGrade,
+      scored.score,
+      id
+    );
 
     res.json(db.prepare('SELECT * FROM lead_prospects WHERE id = ?').get(id));
   });

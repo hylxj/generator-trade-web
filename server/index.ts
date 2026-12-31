@@ -12,6 +12,7 @@ import { registerExcelQuoteRoutes } from './excel_quote.js';
 import { registerPdfExportRoutes } from './pdf_export.js';
 import { registerLeadFinderRoutes } from './lead_finder.js';
 import { registerEmailSenderRoutes } from './email_sender.js';
+import { registerEmailAutomationRoutes, startEmailAutomationLoop } from './email_automation.js';
 
 declare global {
   namespace Express {
@@ -1196,6 +1197,8 @@ registerExcelQuoteRoutes(app, requireSalesOrAdmin, isAdmin);
 registerPdfExportRoutes(app, requireSalesOrAdmin);
 registerLeadFinderRoutes(app, requireSalesOrAdmin, requireAdmin, isAdmin);
 registerEmailSenderRoutes(app, requireSalesOrAdmin, requireAdmin, isAdmin);
+registerEmailAutomationRoutes(app, requireSalesOrAdmin);
+startEmailAutomationLoop();
 const portalDir = path.resolve(process.cwd(), 'portal');
 app.get('/login', (_req, res) => {
   const f = path.join(portalDir, 'login.html');

@@ -250,6 +250,12 @@ export interface LeadProspect {
   phone: string;
   whatsapp: string;
   emails: string;
+  primary_email?: string;
+  tags?: string;
+  auto_send_excluded?: number;
+  exclude_reason?: string;
+  last_reply_at?: string;
+  followup_count?: number;
   brands_detected: string;
   category: string;
   rating: number;
@@ -467,9 +473,172 @@ export interface EmailTemplate {
   id: number;
   name: string;
   category: string;
+  lang?: string;
+  target_countries?: string;
   subject: string;
   body: string;
   is_default: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface EmailSchedulerConfig {
+  enabled: boolean;
+  warmup_enabled: boolean;
+  warmup_start_date: string;
+  warmup_day1_limit: number;
+  warmup_day8_limit: number;
+  daily_cap: number;
+  min_interval_min: number;
+  max_interval_min: number;
+  workdays_only: boolean;
+  local_start_hhmm: string;
+  local_end_hhmm: string;
+  target_countries: string;
+  allowed_priorities: string;
+  skip_official_oem: boolean;
+  followup_enabled: boolean;
+  followup_delay_days: number;
+  followup_max_times: number;
+  imap_sync_enabled: boolean;
+  imap_sync_interval_min: number;
+  next_send_at: string;
+  last_run_at: string;
+  last_imap_sync_at: string;
+  last_status_note: string;
+  updated_at: string;
+}
+
+export interface EmailSchedulerState {
+  config: EmailSchedulerConfig;
+  quota: {
+    warmup_day: number;
+    effective_limit: number;
+    stage_label: string;
+    today_sent: number;
+    today_auto_sent: number;
+    remaining_today: number;
+  };
+  email_ready: { configured: boolean; reason: string };
+  imap_ready: { ok: boolean; reason?: string; host?: string };
+  country_windows: {
+    country_code: string;
+    country_name: string;
+    lang: string;
+    utc_offset: number;
+    local_time: string;
+    weekday: string;
+    is_workday: boolean;
+    in_window: boolean;
+  }[];
+  queue_preview: {
+    lead_id: number;
+    company_name: string;
+    country_code: string;
+    country_name: string;
+    city: string;
+    primary_email: string;
+    tags: string;
+    send_type: 'intro' | 'followup';
+    template_id: number;
+    template_name: string;
+    template_lang: string;
+    in_window_now: boolean;
+    local_time: string;
+  }[];
+}
+
+export interface EmailReplyItem {
+  id: number;
+  imap_uid: string;
+  message_id: string;
+  in_reply_to: string;
+  from_name: string;
+  from_email: string;
+  to_emails: string;
+  subject: string;
+  body_text: string;
+  received_at: string;
+  reply_type: 'reply' | 'bounce' | 'inquiry' | string;
+  bounced_email: string;
+  lead_id: number | null;
+  send_log_id: number | null;
+  customer_id: number | null;
+  is_read: number;
+  handled_status: 'unread' | 'read' | 'replied' | 'ignored' | string;
+  lead_company?: string | null;
+  lead_country_code?: string | null;
+  lead_country_name?: string | null;
+  lead_tags?: string | null;
+  lead_status?: string | null;
+  lead_crm_customer_id?: number | null;
+  orig_subject?: string | null;
+  orig_sent_at?: string | null;
+}
+
+export interface EmailAnalyticsData {
+  funnel: {
+    total_leads: number;
+    with_email: number;
+    eligible_auto: number;
+    excluded_leads: number;
+    contacted_leads: number;
+    replied_leads: number;
+    crm_converted: number;
+    total_sent: number;
+    auto_sent: number;
+    total_failed: number;
+    bounced_count: number;
+    delivered_count: number;
+    replied_emails: number;
+    reply_rate_pct: number;
+  };
+  by_country: {
+    country_code: string;
+    country_name: string;
+    lang: string;
+    total_leads: number;
+    with_email: number;
+    eligible_auto: number;
+    contacted: number;
+    sent_emails: number;
+    bounced: number;
+    replied: number;
+    in_crm: number;
+    reply_rate_pct: number;
+  }[];
+  by_role: {
+    tag: string;
+    total: number;
+    with_email: number;
+    contacted: number;
+    replied: number;
+    in_crm: number;
+    reply_rate_pct: number;
+  }[];
+  by_priority: {
+    tag: string;
+    total: number;
+    with_email: number;
+    contacted: number;
+    replied: number;
+    in_crm: number;
+    reply_rate_pct: number;
+  }[];
+  by_template: {
+    id: number;
+    name: string;
+    category: string;
+    lang: string;
+    sent_cnt: number;
+    bounce_cnt: number;
+    reply_cnt: number;
+    reply_rate_pct: number;
+  }[];
+  daily_trend: {
+    day: string;
+    sent: number;
+    failed: number;
+    replied: number;
+  }[];
 }

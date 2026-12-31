@@ -28,6 +28,11 @@ import {
   AlertCircle,
   Settings as SettingsIcon,
   FileText,
+  Clock,
+  Inbox,
+  BarChart3,
+  Tag,
+  Ban,
 } from 'lucide-react';
 import { api } from '../api';
 import type { EmailConfig, EmailSendLog, EmailTemplate, LeadCountryPreset, LeadProspect, LeadSearchLog, Product } from '../types';
@@ -36,6 +41,7 @@ import {
   EmailTemplateManagerModal,
   renderEmailTemplate,
 } from './EmailTemplatesAndBatchModal';
+import { EmailAutomationHub, type AutomationHubTab } from './EmailAutomationHub';
 
 interface Props {
   isAdmin: boolean;
@@ -170,6 +176,11 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
   const [emailLogs, setEmailLogs] = useState<EmailSendLog[]>([]);
   const [loadingEmailLogs, setLoadingEmailLogs] = useState(false);
   const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
+  const [autoHubOpen, setAutoHubOpen] = useState(false);
+  const [autoHubTab, setAutoHubTab] = useState<AutomationHubTab>('scheduler');
+  const [schedulerEnabled, setSchedulerEnabled] = useState(false);
+  const [unreadReplies, setUnreadReplies] = useState(0);
+  const [retagging, setRetagging] = useState(false);
 
   // Search controls (default Ghana!)
   const [countryCode, setCountryCode] = useState('GH');
@@ -191,10 +202,12 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     pending_enrich: 0,
   });
   const [countries, setCountries] = useState<{ country_code: string; country_name: string; cnt: number }[]>([]);
+  const [tagCounts, setTagCounts] = useState<Record<string, number>>({});
   const [filterCountry, setFilterCountry] = useState('ALL');
   const [filterGrade, setFilterGrade] = useState('ALL');
   const [filterContact, setFilterContact] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [filterTag, setFilterTag] = useState('ALL');
   const [searchQ, setSearchQ] = useState('');
   const [loadingList, setLoadingList] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -234,7 +247,14 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
   const [leadEmailHistory, setLeadEmailHistory] = useState<EmailSendLog[]>([]);
 
   const [editingLead, setEditingLead] = useState<LeadProspect | null>(null);
-  const [editForm, setEditForm] = useState({ whatsapp: '', phone: '', emails: '', notes: '' });
+  const [editForm, setEditForm] = useState({
+    whatsapp: '',
+    phone: '',
+    emails: '',
+    tags: '',
+    auto_send_excluded: false,
+    notes: '',
+  });
 
   // Products for live price comparison copy
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
@@ -267,6 +287,7 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     grade?: string;
     contact?: string;
     status?: string;
+    tag?: string;
     q?: string;
   }) => {
     setLoadingList(true);
@@ -276,15 +297,56 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
         grade: overrides?.grade ?? filterGrade,
         contact: overrides?.contact ?? filterContact,
         status: overrides?.status ?? filterStatus,
+        tag: overrides?.tag ?? filterTag,
         q: overrides?.q ?? searchQ,
       });
       setItems(res.items || []);
       if (res.stats) setStats(res.stats);
       setCountries(res.countries || []);
+      setTagCounts(res.tag_counts || {});
     } catch (err: any) {
       showToast(err?.message || '加载线索列表失败', 'err');
     } finally {
       setLoadingList(false);
+    }
+  };
+
+  const loadAutomationBadges = async () => {
+    try {
+      const [sc, rp] = await Promise.all([api.getEmailScheduler(), api.getEmailReplies('all')]);
+      setSchedulerEnabled(Boolean(sc?.config?.enabled));
+      setUnreadReplies(Number(rp?.counts?.unread_replies || 0));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRetagAll = async () => {
+    setRetagging(true);
+    try {
+      const res = await api.retagAllLeads(filterCountry);
+      showToast(
+        `智能打标与主邮箱清洗完成：共处理 ${res.processed} 家（S级高优 ${res.s_tier} 家 · A级常规 ${res.a_tier} 家 · 排除原厂/噪点 ${res.excluded} 家）`
+      );
+      await loadLeads();
+    } catch (err: any) {
+      showToast(err?.message || '重新打标失败', 'err');
+    } finally {
+      setRetagging(false);
+    }
+  };
+
+  const handleToggleAutoExclude = async (lead: LeadProspect) => {
+    const nextEx = lead.auto_send_excluded ? 0 : 1;
+    try {
+      const updated = await api.updateLead(lead.id, {
+        auto_send_excluded: nextEx,
+        exclude_reason: nextEx ? '手动排除自动发信' : '',
+      });
+      setItems((prev) => prev.map((x) => (x.id === lead.id ? updated : x)));
+      showToast(nextEx ? `已将「${lead.company_name}」移出自动发信队列` : `已恢复「${lead.company_name}」进入自动发信队列`);
+    } catch (err: any) {
+      showToast(err?.message || '更新失败', 'err');
     }
   };
 
@@ -323,13 +385,14 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     loadConfig();
     loadEmailConfig();
     loadEmailTemplates();
+    loadAutomationBadges();
     loadLeads();
     api.getProducts().then((p) => setCatalogProducts(p || [])).catch(() => {});
   }, []);
 
   useEffect(() => {
     loadLeads();
-  }, [filterCountry, filterGrade, filterContact, filterStatus]);
+  }, [filterCountry, filterGrade, filterContact, filterStatus, filterTag]);
 
   const handleSelectCountry = (code: string) => {
     setCountryCode(code);
@@ -645,6 +708,8 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
         subject: customSubject.trim(),
         body: customMsg.trim(),
         lead_id: outreachLead.id,
+        template_id: selectedEmailTemplateId || undefined,
+        send_mode: 'manual',
         force_resend: forceResend,
         attachments: emailAttachments.map((a) => ({
           filename: a.filename,
@@ -707,6 +772,8 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
       whatsapp: lead.whatsapp || '',
       phone: lead.phone || '',
       emails: lead.emails || '',
+      tags: lead.tags || '',
+      auto_send_excluded: Boolean(lead.auto_send_excluded),
       notes: lead.notes || '',
     });
   };
@@ -715,10 +782,18 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     e.preventDefault();
     if (!editingLead) return;
     try {
-      const updated = await api.updateLead(editingLead.id, editForm);
+      const updated = await api.updateLead(editingLead.id, {
+        whatsapp: editForm.whatsapp,
+        phone: editForm.phone,
+        emails: editForm.emails,
+        tags: editForm.tags,
+        auto_send_excluded: editForm.auto_send_excluded ? 1 : 0,
+        exclude_reason: editForm.auto_send_excluded ? '手动排除自动发信' : '',
+        notes: editForm.notes,
+      });
       setItems((prev) => prev.map((x) => (x.id === editingLead.id ? updated : x)));
       setEditingLead(null);
-      showToast('联系方式与备注已保存');
+      showToast('联系方式、标签与备注已保存');
     } catch (err: any) {
       showToast(err?.message || '保存失败', 'err');
     }
@@ -792,10 +867,59 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
             type="button"
             onClick={() => setTplManagerOpen(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 cursor-pointer"
-            title="维护公司英文介绍信等邮件模板，设为默认后自动代入客户信息"
+            title="维护中英法公司介绍信与二次跟进模板"
           >
             <FileText className="w-3.5 h-3.5" />
-            介绍信模板维护 ({emailTemplates.length})
+            介绍信模板 ({emailTemplates.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoHubTab('scheduler');
+              setAutoHubOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+              schedulerEnabled
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+            }`}
+            title="配置渐进预热、按国家当地工作时间定时智能发信及 5 天轻跟进"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            定时智能发信 · {schedulerEnabled ? '运行中' : '已暂停'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoHubTab('replies');
+              setAutoHubOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+              unreadReplies > 0
+                ? 'bg-red-50 border-red-300 text-red-700 hover:bg-red-100'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+            }`}
+            title="自动同步 Gmail 客户回信与退信，支持系统内直接回复"
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            回信中心
+            {unreadReplies > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                {unreadReplies}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoHubTab('analytics');
+              setAutoHubOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-purple-50 border border-purple-200 text-purple-700 hover:bg-purple-100 cursor-pointer"
+            title="按国家、客户标签、模板查看发信转化与回复率分析"
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            发信分析
           </button>
           <button
             type="button"
@@ -1104,6 +1228,26 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
               ))}
             </select>
 
+            <select
+              value={filterTag}
+              onChange={(e) => setFilterTag(e.target.value)}
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="ALL">全部智能标签</option>
+              <option value="__ELIGIBLE__">✅ 可自动发信（有效主邮箱且未排除）</option>
+              <option value="S-高优目标">⭐ S-高优目标 ({tagCounts['S-高优目标'] || 0})</option>
+              <option value="A-常规开发">A-常规开发 ({tagCounts['A-常规开发'] || 0})</option>
+              <option value="独立经销商">独立经销商 ({tagCounts['独立经销商'] || 0})</option>
+              <option value="机电工程商">机电工程商 ({tagCounts['机电工程商'] || 0})</option>
+              <option value="设备租赁商">设备租赁商 ({tagCounts['设备租赁商'] || 0})</option>
+              <option value="维保配件商">维保配件商 ({tagCounts['维保配件商'] || 0})</option>
+              <option value="法语区">法语区 ({tagCounts['法语区'] || 0})</option>
+              <option value="英语区">英语区 ({tagCounts['英语区'] || 0})</option>
+              <option value="品牌官方代理/原厂">品牌官方代理/原厂 ({tagCounts['品牌官方代理/原厂'] || 0})</option>
+              <option value="邮箱退信">邮箱退信 ({tagCounts['邮箱退信'] || 0})</option>
+              <option value="__EXCLUDED__">⛔ 已排除自动群发</option>
+            </select>
+
             <button
               type="button"
               onClick={() => loadLeads()}
@@ -1114,6 +1258,16 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={retagging}
+              onClick={handleRetagAll}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              title="根据公司名、官网、主营品牌、邮箱域名自动重新分类打标并精选主邮箱"
+            >
+              <Tag className={`w-3.5 h-3.5 ${retagging ? 'animate-spin' : ''}`} />
+              {retagging ? '智能打标中...' : '一键智能打标清洗'}
+            </button>
             <button
               type="button"
               disabled={enriching}
@@ -1276,6 +1430,43 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                             ))}
                           </div>
                         )}
+                        {lead.tags && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {String(lead.tags)
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                              .slice(0, 6)
+                              .map((tg) => {
+                                const tgCls =
+                                  tg === 'S-高优目标'
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200 font-bold'
+                                    : tg === '独立经销商'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : tg === '机电工程商' || tg === '设备租赁商'
+                                    ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                    : tg === '法语区'
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                    : tg === '品牌官方代理/原厂' || tg === '社媒噪点' || tg === '邮箱退信' || tg === 'X-暂不群发'
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200';
+                                return (
+                                  <span
+                                    key={tg}
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] ${tgCls}`}
+                                  >
+                                    {tg}
+                                  </span>
+                                );
+                              })}
+                          </div>
+                        )}
+                        {lead.auto_send_excluded === 1 && (
+                          <div className="text-[10px] text-red-600 flex items-center gap-1">
+                            <Ban className="w-3 h-3 shrink-0" />
+                            自动群发已排除：{lead.exclude_reason || '手动排除'}
+                          </div>
+                        )}
                         {lead.address && (
                           <div className="text-[11px] text-slate-400 line-clamp-1" title={lead.address}>
                             {lead.address}
@@ -1322,7 +1513,35 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
 
                       {/* Emails */}
                       <td className="py-3 px-2 space-y-1">
-                        {emails.length > 0 ? (
+                        {lead.primary_email ? (
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1">
+                              <span className="px-1 py-0.2 rounded bg-blue-100 text-blue-700 text-[9px] font-bold shrink-0">
+                                主
+                              </span>
+                              <span className="font-mono text-[11px] font-semibold text-slate-900 truncate max-w-[165px]" title={lead.primary_email}>
+                                {lead.primary_email}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(lead.primary_email!, `em-${lead.id}-primary`)}
+                                className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                                title="复制主邮箱"
+                              >
+                                {copiedKey === `em-${lead.id}-primary` ? (
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                            {emails.filter((e) => e.toLowerCase() !== lead.primary_email!.toLowerCase()).length > 0 && (
+                              <div className="text-[10px] text-slate-400 truncate max-w-[185px]" title={emails.join(', ')}>
+                                +{emails.length - 1} 个备用邮箱
+                              </div>
+                            )}
+                          </div>
+                        ) : emails.length > 0 ? (
                           emails.slice(0, 2).map((em) => (
                             <div key={em} className="flex items-center gap-1">
                               <span className="font-mono text-[11px] text-slate-800 truncate max-w-[175px]" title={em}>
@@ -1420,6 +1639,18 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                               <RefreshCw className={`w-3.5 h-3.5 ${enrichingId === lead.id ? 'animate-spin' : ''}`} />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAutoExclude(lead)}
+                            className={`p-1 rounded-md border cursor-pointer ${
+                              lead.auto_send_excluded
+                                ? 'border-emerald-200 text-emerald-600 hover:bg-emerald-50'
+                                : 'border-slate-200 text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                            }`}
+                            title={lead.auto_send_excluded ? '恢复加入定时自动发信' : '排除出定时自动发信'}
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(lead)}
@@ -1979,6 +2210,23 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
               />
             </div>
             <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">客户标签（英文逗号分隔，可自由增删自定义标签）</label>
+              <input
+                value={editForm.tags}
+                onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })}
+                placeholder="独立经销商,康明斯系,S-高优目标"
+                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editForm.auto_send_excluded}
+                onChange={(e) => setEditForm({ ...editForm, auto_send_excluded: e.target.checked })}
+              />
+              排除出「定时自动发信」队列（只保留人工跟进）
+            </label>
+            <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">跟进备注</label>
               <textarea
                 rows={3}
@@ -2121,6 +2369,20 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
         catalogProducts={catalogProducts}
         emailCfg={emailCfg}
         onToast={showToast}
+      />
+
+      {/* Email Automation Hub (Scheduler + IMAP Reply Center + Analytics) */}
+      <EmailAutomationHub
+        open={autoHubOpen}
+        initialTab={autoHubTab}
+        onClose={() => setAutoHubOpen(false)}
+        presets={presets}
+        onToast={showToast}
+        onDataChanged={() => {
+          loadAutomationBadges();
+          loadLeads();
+          loadEmailConfig();
+        }}
       />
 
       {/* Safe Rate-Limited Batch Auto-Email Modal */}

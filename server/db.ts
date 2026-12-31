@@ -389,6 +389,8 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'intro',
+    lang TEXT NOT NULL DEFAULT 'en',
+    target_countries TEXT NOT NULL DEFAULT '',
     subject TEXT NOT NULL,
     body TEXT NOT NULL,
     is_default INTEGER NOT NULL DEFAULT 0,
@@ -396,6 +398,57 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
   CREATE INDEX IF NOT EXISTS idx_email_tpl_default ON email_templates(is_default DESC, id ASC);
+
+  CREATE TABLE IF NOT EXISTS email_scheduler_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    warmup_enabled INTEGER NOT NULL DEFAULT 1,
+    warmup_start_date TEXT NOT NULL DEFAULT '',
+    warmup_day1_limit INTEGER NOT NULL DEFAULT 15,
+    warmup_day8_limit INTEGER NOT NULL DEFAULT 25,
+    daily_cap INTEGER NOT NULL DEFAULT 30,
+    min_interval_min INTEGER NOT NULL DEFAULT 3,
+    max_interval_min INTEGER NOT NULL DEFAULT 8,
+    workdays_only INTEGER NOT NULL DEFAULT 1,
+    local_start_hhmm TEXT NOT NULL DEFAULT '08:30',
+    local_end_hhmm TEXT NOT NULL DEFAULT '11:30',
+    target_countries TEXT NOT NULL DEFAULT 'GH,NG,CI,TG,BJ,CM',
+    allowed_priorities TEXT NOT NULL DEFAULT 'S-高优目标,A-常规开发',
+    skip_official_oem INTEGER NOT NULL DEFAULT 1,
+    followup_enabled INTEGER NOT NULL DEFAULT 1,
+    followup_delay_days INTEGER NOT NULL DEFAULT 5,
+    followup_max_times INTEGER NOT NULL DEFAULT 1,
+    imap_sync_enabled INTEGER NOT NULL DEFAULT 1,
+    imap_sync_interval_min INTEGER NOT NULL DEFAULT 15,
+    next_send_at TEXT NOT NULL DEFAULT '',
+    last_run_at TEXT NOT NULL DEFAULT '',
+    last_imap_sync_at TEXT NOT NULL DEFAULT '',
+    last_status_note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS email_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    imap_uid TEXT NOT NULL DEFAULT '',
+    message_id TEXT NOT NULL UNIQUE,
+    in_reply_to TEXT NOT NULL DEFAULT '',
+    from_name TEXT NOT NULL DEFAULT '',
+    from_email TEXT NOT NULL DEFAULT '',
+    to_emails TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body_text TEXT NOT NULL DEFAULT '',
+    received_at TEXT NOT NULL DEFAULT '',
+    reply_type TEXT NOT NULL DEFAULT 'reply',
+    bounced_email TEXT NOT NULL DEFAULT '',
+    lead_id INTEGER REFERENCES lead_prospects(id) ON DELETE SET NULL,
+    send_log_id INTEGER REFERENCES email_send_logs(id) ON DELETE SET NULL,
+    customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    handled_status TEXT NOT NULL DEFAULT 'unread',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_email_replies_received ON email_replies(received_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_email_replies_lead ON email_replies(lead_id, id DESC);
 `);
 
 try {
@@ -464,6 +517,25 @@ export function seedInitialData() {
   ensureColumn('company_profile', 'show_logo', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('company_profile', 'default_markup_pct', 'REAL');
   ensureColumn('company_profile', 'serper_api_key', "TEXT NOT NULL DEFAULT ''");
+
+  // Smart lead tagging, primary email selection & reply/follow-up tracking
+  ensureColumn('lead_prospects', 'tags', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('lead_prospects', 'primary_email', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('lead_prospects', 'auto_send_excluded', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('lead_prospects', 'exclude_reason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('lead_prospects', 'last_reply_at', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('lead_prospects', 'followup_count', 'INTEGER NOT NULL DEFAULT 0');
+
+  // Rich email analytics & language routing metadata
+  ensureColumn('email_send_logs', 'template_id', 'INTEGER');
+  ensureColumn('email_send_logs', 'country_code', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('email_send_logs', 'lead_tags', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('email_send_logs', 'send_mode', "TEXT NOT NULL DEFAULT 'manual'");
+  ensureColumn('email_send_logs', 'replied_at', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('email_send_logs', 'bounced_at', "TEXT NOT NULL DEFAULT ''");
+
+  ensureColumn('email_templates', 'lang', "TEXT NOT NULL DEFAULT 'en'");
+  ensureColumn('email_templates', 'target_countries', "TEXT NOT NULL DEFAULT ''");
 
   // Backfill system default_markup_pct from active products (mode) if not yet recorded
   try {
@@ -587,6 +659,25 @@ export function seedInitialData() {
       ) VALUES (
         1, 1, 'gmail', 'Leo | Dinggang Power', 'dinggang4500@gmail.com', 'dinggang4500@gmail.com',
         'dinggang4500@gmail.com', 35, 15
+      )
+    `).run();
+  }
+
+  const schedExists = db.prepare('SELECT id FROM email_scheduler_config WHERE id = 1').get();
+  if (!schedExists) {
+    db.prepare(`
+      INSERT INTO email_scheduler_config (
+        id, enabled, warmup_enabled, warmup_day1_limit, warmup_day8_limit, daily_cap,
+        min_interval_min, max_interval_min, workdays_only, local_start_hhmm, local_end_hhmm,
+        target_countries, allowed_priorities, skip_official_oem,
+        followup_enabled, followup_delay_days, followup_max_times,
+        imap_sync_enabled, imap_sync_interval_min
+      ) VALUES (
+        1, 0, 1, 15, 25, 30,
+        3, 8, 1, '08:30', '11:30',
+        'GH,NG,CI,TG,BJ,CM', 'S-高优目标,A-常规开发', 1,
+        1, 5, 1,
+        1, 15
       )
     `).run();
   }
