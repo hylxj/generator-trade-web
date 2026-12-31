@@ -1061,4 +1061,202 @@ export function registerEmailSenderRoutes(
     });
     res.json({ items, today_sent: getTodaySentCount() });
   });
+
+  // ------------------------------------------------------------------
+  // Editable Email Templates (Company Intro Letter & Outreach Templates)
+  // ------------------------------------------------------------------
+  const DEFAULT_EMAIL_TEMPLATES = [
+    {
+      name: '公司正式介绍信（海外经销商合作 · 默认推荐）',
+      category: 'intro',
+      is_default: 1,
+      subject: 'Factory-direct diesel generator supply for {{company}} ({{country}})',
+      body: `Hello {{company}} Team,
+
+I came across {{company}} while looking at power equipment suppliers in {{city}}, {{country}}{{brands_note}}. I am reaching out from Chengdu Dinggang Zhuoyue Technology Co., Ltd. (Dinggang Power) in China to introduce ourselves as a direct diesel generator assembly and export partner.
+
+We work primarily with local equipment dealers, wholesalers, and project contractors, focusing on reliable, easy-to-service generator sets built for demanding field conditions:
+
+- Power Range: 15kVA to 2500kVA (50Hz / 60Hz, 400/230V)
+- Engine Options: Genuine Cummins (DCEC/CCEC), Perkins, Weichai, Yuchai, Shangchai (SDEC), and economical 4-cylinder series
+- Alternators & Build: 100% pure copper brushless alternators (Wuxi Faraday / Stamford / Leroy-Somer), SmartGen or DeepSea controllers, open-frame, rainproof silent canopy, mobile trailer, and containerized types
+- Factory Quality Control: Every unit completes 0% to 110% full load-bank testing with video inspection before shipment to {{port}}
+
+We are not asking to replace your current suppliers—many of our dealer partners first keep us as a backup source to compare wholesale FOB/CIF {{port}} pricing and delivery lead times (typically 12–18 days for standard models).
+
+If you share 2 or 3 kVA ratings that move fastest for you in {{country}}, I would be glad to send a clean side-by-side wholesale price sheet and spec catalog for your reference.
+
+Best regards,
+
+Leo
+Export Sales | Dinggang Power
+Chengdu Dinggang Zhuoyue Technology Co., Ltd.
+WhatsApp / Tel: +86 17711023885
+Email: dinggang4500@gmail.com
+Website: https://www.dinggangpower.com`,
+    },
+    {
+      name: '主流机型参考价对比开发信（适合询价跟进）',
+      category: 'price_compare',
+      is_default: 0,
+      subject: 'Wholesale dealer price reference — Cummins / Perkins / Weichai gensets ({{port}})',
+      body: `Hello {{company}} Team,
+
+Following up from Dinggang Power (Chengdu, China){{brands_note}}. For quick dealer margin comparison in {{country}}, here are a few standard factory-direct reference configurations (50Hz 400/230V, 100% copper brushless alternator):
+
+{{price_lines}}
+
+All sets are available in open-frame or 1.5mm/2.0mm weatherproof silent canopy with optional ATS auto-transfer switch and 50°C tropical radiator. Full 25%–110% load-bank test video is provided before shipment to {{port}}.
+
+Let me know which kVA ratings you move most regularly and I will send an updated FOB / CIF {{port}} wholesale sheet within 24 hours.
+
+Best regards,
+
+Leo
+Export Sales | Dinggang Power
+WhatsApp / Tel: +86 17711023885
+Email: dinggang4500@gmail.com
+Website: https://www.dinggangpower.com`,
+    },
+  ];
+
+  function ensureSeedEmailTemplates() {
+    const cnt = Number((db.prepare('SELECT COUNT(*) AS c FROM email_templates').get() as any)?.c || 0);
+    if (cnt > 0) return;
+    db.exec('BEGIN');
+    try {
+      const ins = db.prepare(
+        'INSERT INTO email_templates (name, category, subject, body, is_default) VALUES (?, ?, ?, ?, ?)'
+      );
+      for (const tpl of DEFAULT_EMAIL_TEMPLATES) {
+        ins.run(tpl.name, tpl.category, tpl.subject, tpl.body, tpl.is_default);
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw e;
+    }
+  }
+
+  function listEmailTemplates() {
+    ensureSeedEmailTemplates();
+    const rows = db
+      .prepare('SELECT * FROM email_templates ORDER BY is_default DESC, id ASC')
+      .all() as any[];
+    return rows.map((r) => ({
+      ...r,
+      is_default: Boolean(r.is_default),
+    }));
+  }
+
+  app.get('/api/email/templates', requireSalesOrAdmin, (_req, res) => {
+    res.json({ items: listEmailTemplates() });
+  });
+
+  app.post('/api/email/templates', requireSalesOrAdmin, (req, res) => {
+    ensureSeedEmailTemplates();
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    const category = String(b.category || 'intro').trim() || 'intro';
+    const subject = String(b.subject || '').trim();
+    const bodyText = String(b.body || '').trim();
+    const isDefault = b.is_default ? 1 : 0;
+
+    if (!name) return res.status(400).json({ error: '模板名称不能为空' });
+    if (!subject) return res.status(400).json({ error: '邮件主题不能为空' });
+    if (!bodyText) return res.status(400).json({ error: '邮件正文不能为空' });
+
+    db.exec('BEGIN');
+    try {
+      if (isDefault) {
+        db.prepare('UPDATE email_templates SET is_default = 0').run();
+      }
+      const info = db
+        .prepare(
+          "INSERT INTO email_templates (name, category, subject, body, is_default, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))"
+        )
+        .run(name, category, subject, bodyText, isDefault);
+      db.exec('COMMIT');
+      const created = db.prepare('SELECT * FROM email_templates WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
+      res.json({ ok: true, item: { ...created, is_default: Boolean(created.is_default) }, items: listEmailTemplates() });
+    } catch (err: any) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ error: err?.message || '保存模板失败' });
+    }
+  });
+
+  app.put('/api/email/templates/:id', requireSalesOrAdmin, (req, res) => {
+    ensureSeedEmailTemplates();
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: '无效的模板 ID' });
+    const existing = db.prepare('SELECT * FROM email_templates WHERE id = ?').get(id) as any;
+    if (!existing) return res.status(404).json({ error: '模板不存在' });
+
+    const b = req.body || {};
+    const name = b.name !== undefined ? String(b.name).trim() : existing.name;
+    const category = b.category !== undefined ? String(b.category).trim() || 'intro' : existing.category;
+    const subject = b.subject !== undefined ? String(b.subject).trim() : existing.subject;
+    const bodyText = b.body !== undefined ? String(b.body).trim() : existing.body;
+    const isDefault = b.is_default !== undefined ? (b.is_default ? 1 : 0) : existing.is_default;
+
+    if (!name || !subject || !bodyText) {
+      return res.status(400).json({ error: '模板名称、主题和正文均不能为空' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      if (isDefault) {
+        db.prepare('UPDATE email_templates SET is_default = 0 WHERE id != ?').run(id);
+      }
+      db.prepare(
+        "UPDATE email_templates SET name = ?, category = ?, subject = ?, body = ?, is_default = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
+      ).run(name, category, subject, bodyText, isDefault, id);
+      db.exec('COMMIT');
+      const updated = db.prepare('SELECT * FROM email_templates WHERE id = ?').get(id) as any;
+      res.json({ ok: true, item: { ...updated, is_default: Boolean(updated.is_default) }, items: listEmailTemplates() });
+    } catch (err: any) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ error: err?.message || '更新模板失败' });
+    }
+  });
+
+  app.delete('/api/email/templates/:id', requireSalesOrAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: '无效的模板 ID' });
+    const existing = db.prepare('SELECT * FROM email_templates WHERE id = ?').get(id) as any;
+    if (!existing) return res.status(404).json({ error: '模板不存在' });
+    const total = Number((db.prepare('SELECT COUNT(*) AS c FROM email_templates').get() as any)?.c || 0);
+    if (total <= 1) {
+      return res.status(400).json({ error: '至少保留 1 个邮件模板，如需更换可直接编辑现有模板' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM email_templates WHERE id = ?').run(id);
+      if (existing.is_default) {
+        db.prepare('UPDATE email_templates SET is_default = 1 WHERE id = (SELECT id FROM email_templates ORDER BY id ASC LIMIT 1)').run();
+      }
+      db.exec('COMMIT');
+      res.json({ ok: true, items: listEmailTemplates() });
+    } catch (err: any) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ error: err?.message || '删除模板失败' });
+    }
+  });
 }

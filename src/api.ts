@@ -11,6 +11,7 @@ import type {
   EmailConfig,
   EmailProvider,
   EmailSendLog,
+  EmailTemplate,
   LeadCountryPreset,
   LeadProspect,
   LeadSearchLog,
@@ -594,4 +595,34 @@ export const api = {
     const qs = sp.toString();
     return request<{ items: EmailSendLog[]; today_sent: number }>(`/api/email/logs${qs ? `?${qs}` : ''}`);
   },
+  getEmailTemplates: () => request<{ items: EmailTemplate[] }>('/api/email/templates'),
+  createEmailTemplate: (data: {
+    name: string;
+    category?: string;
+    subject: string;
+    body: string;
+    is_default?: boolean;
+  }) =>
+    request<{ ok: boolean; item: EmailTemplate; items: EmailTemplate[] }>('/api/email/templates', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateEmailTemplate: (
+    id: number,
+    data: {
+      name?: string;
+      category?: string;
+      subject?: string;
+      body?: string;
+      is_default?: boolean;
+    }
+  ) =>
+    request<{ ok: boolean; item: EmailTemplate; items: EmailTemplate[] }>(`/api/email/templates/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteEmailTemplate: (id: number) =>
+    request<{ ok: boolean; items: EmailTemplate[] }>(`/api/email/templates/${id}`, {
+      method: 'DELETE',
+    }),
 };

@@ -384,6 +384,18 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_email_logs_created ON email_send_logs(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_email_logs_lead ON email_send_logs(lead_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS email_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'intro',
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_email_tpl_default ON email_templates(is_default DESC, id ASC);
 `);
 
 try {

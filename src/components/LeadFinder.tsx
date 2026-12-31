@@ -27,9 +27,15 @@ import {
   History,
   AlertCircle,
   Settings as SettingsIcon,
+  FileText,
 } from 'lucide-react';
 import { api } from '../api';
-import type { EmailConfig, EmailSendLog, LeadCountryPreset, LeadProspect, LeadSearchLog, Product } from '../types';
+import type { EmailConfig, EmailSendLog, EmailTemplate, LeadCountryPreset, LeadProspect, LeadSearchLog, Product } from '../types';
+import {
+  BatchAutoEmailModal,
+  EmailTemplateManagerModal,
+  renderEmailTemplate,
+} from './EmailTemplatesAndBatchModal';
 
 interface Props {
   isAdmin: boolean;
@@ -156,6 +162,10 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
   const [presets, setPresets] = useState<LeadCountryPreset[]>([]);
   const [recentLogs, setRecentLogs] = useState<LeadSearchLog[]>([]);
   const [emailCfg, setEmailCfg] = useState<EmailConfig | null>(null);
+  const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
+  const [selectedEmailTemplateId, setSelectedEmailTemplateId] = useState<number>(0);
+  const [tplManagerOpen, setTplManagerOpen] = useState(false);
+  const [batchEmailOpen, setBatchEmailOpen] = useState(false);
   const [emailLogsOpen, setEmailLogsOpen] = useState(false);
   const [emailLogs, setEmailLogs] = useState<EmailSendLog[]>([]);
   const [loadingEmailLogs, setLoadingEmailLogs] = useState(false);
@@ -287,6 +297,15 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     }
   };
 
+  const loadEmailTemplates = async () => {
+    try {
+      const res = await api.getEmailTemplates();
+      setEmailTemplates(res.items || []);
+    } catch {
+      // ignore
+    }
+  };
+
   const openEmailLogsModal = async () => {
     setEmailLogsOpen(true);
     setLoadingEmailLogs(true);
@@ -303,6 +322,7 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
   useEffect(() => {
     loadConfig();
     loadEmailConfig();
+    loadEmailTemplates();
     loadLeads();
     api.getProducts().then((p) => setCatalogProducts(p || [])).catch(() => {});
   }, []);
@@ -501,6 +521,24 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     }
   };
 
+  const applySavedEmailTemplate = (tplId: number, lead: LeadProspect) => {
+    const found =
+      emailTemplates.find((t) => t.id === tplId) ||
+      emailTemplates.find((t) => t.is_default) ||
+      emailTemplates[0];
+    const preset = presets.find((p) => p.code === lead.country_code);
+    if (found) {
+      const rendered = renderEmailTemplate(found, lead, preset, catalogProducts);
+      setSelectedEmailTemplateId(found.id);
+      setCustomSubject(rendered.subject);
+      setCustomMsg(rendered.body);
+      return;
+    }
+    const fallback = buildOutreachTemplates(lead, preset, catalogProducts);
+    setCustomSubject(fallback.emailSubject);
+    setCustomMsg(fallback.emailBody);
+  };
+
   const openOutreach = (lead: LeadProspect, tab: 'wa_short' | 'wa_price' | 'email') => {
     const preset = presets.find((p) => p.code === lead.country_code);
     const tpl = buildOutreachTemplates(lead, preset, catalogProducts);
@@ -510,8 +548,21 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
       .filter(Boolean);
     setOutreachLead(lead);
     setOutreachTab(tab);
-    setCustomSubject(tpl.emailSubject);
-    setCustomMsg(tab === 'wa_short' ? tpl.waShort : tab === 'wa_price' ? tpl.waPriceCompare : tpl.emailBody);
+    if (tab === 'email') {
+      const defTpl = emailTemplates.find((t) => t.is_default) || emailTemplates[0];
+      if (defTpl) {
+        const rendered = renderEmailTemplate(defTpl, lead, preset, catalogProducts);
+        setSelectedEmailTemplateId(defTpl.id);
+        setCustomSubject(rendered.subject);
+        setCustomMsg(rendered.body);
+      } else {
+        setCustomSubject(tpl.emailSubject);
+        setCustomMsg(tpl.emailBody);
+      }
+    } else {
+      setCustomSubject(tpl.emailSubject);
+      setCustomMsg(tab === 'wa_short' ? tpl.waShort : tpl.waPriceCompare);
+    }
     setSelectedToEmails(scrapedEmails.length ? [scrapedEmails[0]] : []);
     setExtraToInput('');
     setCcInput('');
@@ -611,6 +662,7 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
         setItems((prev) => prev.map((x) => (x.id === outreachLead.id ? { ...x, outreach_status: 'contacted' } : x)));
       }
       loadEmailConfig();
+    loadEmailTemplates();
       api
         .getEmailLogs({ lead_id: outreachLead.id, limit: 5 })
         .then((r) => setLeadEmailHistory(r.items || []))
@@ -631,8 +683,12 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
     const preset = presets.find((p) => p.code === outreachLead.country_code);
     const tpl = buildOutreachTemplates(outreachLead, preset, catalogProducts);
     setOutreachTab(tab);
-    setCustomSubject(tpl.emailSubject);
-    setCustomMsg(tab === 'wa_short' ? tpl.waShort : tab === 'wa_price' ? tpl.waPriceCompare : tpl.emailBody);
+    if (tab === 'email') {
+      applySavedEmailTemplate(selectedEmailTemplateId, outreachLead);
+    } else {
+      setCustomSubject(tpl.emailSubject);
+      setCustomMsg(tab === 'wa_short' ? tpl.waShort : tpl.waPriceCompare);
+    }
   };
 
   const handleCopy = async (text: string, key: string) => {
@@ -731,6 +787,15 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
             {emailCfg?.configured
               ? `邮件直发就绪 · ${emailCfg.provider.toUpperCase()} (${emailCfg.today_sent}/${emailCfg.daily_limit})`
               : '配置发信邮箱 API'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTplManagerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 cursor-pointer"
+            title="维护公司英文介绍信等邮件模板，设为默认后自动代入客户信息"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            介绍信模板维护 ({emailTemplates.length})
           </button>
           <button
             type="button"
@@ -1061,6 +1126,16 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                 : selectedIds.size > 0
                 ? `深挖已选官网 (${selectedIds.size})`
                 : '批量深挖未解析官网'}
+            </button>
+            <button
+              type="button"
+              disabled={selectedIds.size === 0}
+              onClick={() => setBatchEmailOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+              title="勾选客户后套用介绍信模板，按安全防封间隔自动发送（先预览再确认发出）"
+            >
+              <Send className="w-3.5 h-3.5" />
+              批量自动发介绍信 {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
             </button>
             <button
               type="button"
@@ -1706,6 +1781,37 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
                   )}
                 </div>
 
+                {/* Template Switcher */}
+                {emailTemplates.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+                    <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                      <span className="text-xs font-semibold text-slate-600 shrink-0">套用邮件模板：</span>
+                      <select
+                        value={selectedEmailTemplateId || (emailTemplates[0]?.id ?? '')}
+                        onChange={(e) => {
+                          const id = Number(e.target.value);
+                          if (outreachLead) applySavedEmailTemplate(id, outreachLead);
+                        }}
+                        className="flex-1 border border-slate-200 rounded-lg px-2 py-1 text-xs bg-white"
+                      >
+                        {emailTemplates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.is_default ? '★ ' : ''}
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTplManagerOpen(true)}
+                      className="text-xs text-blue-600 hover:underline font-medium cursor-pointer shrink-0"
+                    >
+                      维护介绍信模板 →
+                    </button>
+                  </div>
+                )}
+
                 {/* Subject */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">邮件主题 (Subject)</label>
@@ -2003,6 +2109,38 @@ export const LeadFinder: React.FC<Props> = ({ isAdmin, onGoExcelQuote, onGoCusto
           </div>
         </div>
       )}
+
+      {/* Email Template Manager Modal */}
+      <EmailTemplateManagerModal
+        open={tplManagerOpen}
+        onClose={() => setTplManagerOpen(false)}
+        templates={emailTemplates}
+        onTemplatesChange={(next) => setEmailTemplates(next)}
+        sampleLeads={items}
+        presets={presets}
+        catalogProducts={catalogProducts}
+        emailCfg={emailCfg}
+        onToast={showToast}
+      />
+
+      {/* Safe Rate-Limited Batch Auto-Email Modal */}
+      <BatchAutoEmailModal
+        open={batchEmailOpen}
+        onClose={() => setBatchEmailOpen(false)}
+        leads={items.filter((x) => selectedIds.has(x.id))}
+        templates={emailTemplates}
+        presets={presets}
+        catalogProducts={catalogProducts}
+        emailCfg={emailCfg}
+        onLeadSent={(leadId) => {
+          setItems((prev) =>
+            prev.map((x) => (x.id === leadId && x.outreach_status === 'new' ? { ...x, outreach_status: 'contacted' } : x))
+          );
+        }}
+        onReloadEmailConfig={loadEmailConfig}
+        onOpenTemplateManager={() => setTplManagerOpen(true)}
+        onToast={showToast}
+      />
     </div>
   );
 };
