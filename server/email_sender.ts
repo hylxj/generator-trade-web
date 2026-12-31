@@ -1079,7 +1079,7 @@ We work primarily with local equipment dealers, wholesalers, and project contrac
 
 - Power Range: 15kVA to 2500kVA (50Hz / 60Hz, 400/230V)
 - Engine Options: Genuine Cummins (DCEC/CCEC), Perkins, Weichai, Yuchai, Shangchai (SDEC), and economical 4-cylinder series
-- Alternators & Build: Brushless alternators matched to your market tier — from 100% pure copper options (Wuxi Faraday / Stamford / Leroy-Somer) to budget-friendly commercial builds, always clearly specified on every quote; paired with SmartGen controllers (optional DeepSea upgrade), open-frame, rainproof silent canopy, mobile trailer, and containerized types
+- Alternators & Build: Brushless alternators matched to your market tier — from 100% pure copper options (Wuxi Faraday / Stamford / Leroy-Somer) to budget-friendly commercial builds, always clearly specified on every quote; paired with digital auto-start & protection control panels, available in open-frame, rainproof silent canopy, mobile trailer, and containerized types
 - Factory Quality Control: Pre-shipment running inspection and load-bank test video (up to 110% load) provided before shipping to {{port}}
 
 We are not asking to replace your current suppliers—many of our dealer partners first keep us as a backup source to compare wholesale FOB/CIF {{port}} pricing and delivery lead times (typically 12–18 days for standard models).
@@ -1106,7 +1106,7 @@ Following up from Dinggang Power (Chengdu, China){{brands_note}}. For quick deal
 
 {{price_lines}}
 
-All sets are available in open-frame or 1.5mm/2.0mm weatherproof silent canopy with SmartGen controller (optional DeepSea upgrade), ATS auto-transfer switch, and 50°C tropical radiator. Pre-shipment running inspection and load-bank test video (up to 110% load) are available before shipping to {{port}}.
+All sets are available in open-frame or 1.5mm/2.0mm weatherproof silent canopy with digital auto-start control panel, optional ATS auto-transfer switch, and 50°C tropical radiator. Pre-shipment running inspection and load-bank test video (up to 110% load) are available before shipping to {{port}}.
 
 Let me know which kVA ratings you move most regularly and I will send an updated FOB / CIF {{port}} wholesale sheet within 24 hours.
 
