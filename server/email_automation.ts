@@ -1,6 +1,6 @@
 import type express from 'express';
 import { db } from './db.js';
-import { COUNTRY_PRESETS, classifyAndTagLead, getCountryPreset } from './lead_finder.js';
+import { COUNTRY_PRESETS, classifyAndTagLead, detectLeadLanguage, getCountryPreset } from './lead_finder.js';
 import {
   SITE_PUBLIC_URL,
   SITE_SYNC_SECRET,
@@ -155,22 +155,37 @@ export function computeEffectiveDailyLimit(sched: SchedulerConfigRow, emailDaily
   return { warmup_day: dayNum, effective_limit: cap, stage_label: `稳态发信 (第${dayNum}天 · ${cap}封/天)` };
 }
 
-function pickTemplateForLead(countryCode: string, mode: 'intro' | 'followup'): any | null {
-  const preset = getCountryPreset(countryCode);
+function resolveEffectiveLeadLang(lead: any): 'en' | 'fr' | 'es' {
+  // Level 1: Respect explicit tag if present (supports manual override in ERP!)
+  const tagList = String(lead.tags || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (tagList.includes('英语区') && !tagList.includes('法语区')) return 'en';
+  if (tagList.includes('法语区') && !tagList.includes('英语区')) return 'fr';
+  // Level 2 & 3: Company/snippet/email cues + country preset fallback
+  return detectLeadLanguage(lead);
+}
+
+function pickTemplateForLead(lead: any, mode: 'intro' | 'followup'): any | null {
+  const preset = getCountryPreset(lead.country_code);
+  const desiredLang = resolveEffectiveLeadLang(lead);
   const templates = db.prepare('SELECT * FROM email_templates ORDER BY is_default DESC, id ASC').all() as any[];
   const byCat = templates.filter((t) => String(t.category || 'intro') === mode);
 
-  // 1. Exact country code match in target_countries
-  const exactCountry = byCat.find((t) =>
-    String(t.target_countries || '')
-      .toUpperCase()
-      .split(/[,;\s]+/)
-      .includes(preset.code)
+  // 1. Exact language + country match
+  const exactBoth = byCat.find(
+    (t) =>
+      String(t.lang || 'en').toLowerCase() === desiredLang &&
+      String(t.target_countries || '')
+        .toUpperCase()
+        .split(/[,;\s]+/)
+        .includes(preset.code)
   );
-  if (exactCountry) return exactCountry;
+  if (exactBoth) return exactBoth;
 
-  // 2. Language match (fr vs en)
-  const byLang = byCat.find((t) => String(t.lang || 'en').toLowerCase() === preset.lang);
+  // 2. Language match (respects bilingual/English-in-CM overrides!)
+  const byLang = byCat.find((t) => String(t.lang || 'en').toLowerCase() === desiredLang);
   if (byLang) return byLang;
 
   // 3. Fallback within category or default template
@@ -303,7 +318,7 @@ export function buildCandidateQueue(sched: SchedulerConfigRow, limit = 15, onlyI
     const win = getWin(cc);
     if (onlyInWindow && !win.in_window) continue;
 
-    const tpl = pickTemplateForLead(cc, 'intro');
+    const tpl = pickTemplateForLead(lead, 'intro');
     if (!tpl) continue;
 
     seenLeadIds.add(lead.id);
@@ -346,7 +361,7 @@ export function buildCandidateQueue(sched: SchedulerConfigRow, limit = 15, onlyI
       const win = getWin(cc);
       if (onlyInWindow && !win.in_window) continue;
 
-      const tpl = pickTemplateForLead(cc, 'followup');
+      const tpl = pickTemplateForLead(lead, 'followup');
       if (!tpl) continue;
       results.push({ lead, send_type: 'followup', template: tpl, window_status: win });
     }

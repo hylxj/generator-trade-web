@@ -875,6 +875,7 @@ const COMPETITOR_EXPORTER_DOMAINS = [
   'deltronpowersystems.com',
   'deltapowersystems.net',
   'geniwatt.fr',
+  'bahmanigt.com',
 ];
 
 const NON_CORE_INDUSTRY_DOMAINS = [
@@ -883,7 +884,39 @@ const NON_CORE_INDUSTRY_DOMAINS = [
   'fluiconnecto.com',
   'takoradigas.com',
   'vanvliet-dist.com',
+  'elsantransformer.com.ng',
 ];
+
+export function detectLeadLanguage(lead: {
+  country_code?: string;
+  company_name?: string;
+  snippet?: string;
+  domain?: string;
+  primary_email?: string;
+  tags?: string;
+}): 'en' | 'fr' | 'es' {
+  const preset = getCountryPreset(lead.country_code);
+  const text = `${lead.company_name || ''} ${lead.snippet || ''} ${lead.domain || ''} ${lead.primary_email || ''}`;
+  const strongFrench =
+    /(groupe[s]?\s+[eé]lectrog[eè]ne|vente\s+de|location\s+de|fournisseur|distributeur|\bsarl\b|\bs\.a\.r\.l\b|r[eé]paration|b[eé]nin|c[oô]te\s+d['’]ivoire|cameroun|bonjour@|commercial@|accueil|nos\s+offres|devis|\brue\s+\w+|\bbd\b|\.ci\b|\.fr\b|yahoo\.fr)/i.test(
+      text
+    );
+  const strongEnglish =
+    /(diesel\s+generator|genset|generator\s+supplier|your\s+trusted\s+source|find\s+top\s+generators|warranty\s+included|delivery\s+in\s+cameroon|\bcall\s*:|\blimited\b|\bltd\b|\.com\.ng\b|\.com\.gh\b)/i.test(
+      text
+    );
+
+  // For bilingual countries (CM) or francophone countries with clearly English-only companies
+  if (preset.lang === 'fr') {
+    if (strongEnglish && !strongFrench) return 'en';
+    return 'fr';
+  }
+  if (preset.lang === 'en') {
+    if (strongFrench && !strongEnglish) return 'fr';
+    return 'en';
+  }
+  return preset.lang;
+}
 
 const SOCIAL_NOISE_DOMAINS = ['instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'tiktok.com', 'twitter.com', 'x.com', 'youtube.com', 'jiji.', 'tonaton.', 'jumia.', 'goafricaonline.'];
 
@@ -1024,8 +1057,15 @@ export function classifyAndTagLead(lead: {
   if (/(cat|fg wilson|sdmo|kohler|volvo|denyo)/.test(brands)) tags.push('欧美大牌');
   if (!brands) tags.push('多品牌/未标明');
 
-  // 3. Language region tag
-  tags.push(preset.lang === 'fr' ? '法语区' : preset.lang === 'es' ? '西语区' : '英语区');
+  // 3. Language region tag (3-level: country + company/snippet/email content cues)
+  const detectedLang = detectLeadLanguage({
+    country_code: lead.country_code,
+    company_name: lead.company_name,
+    snippet: lead.snippet,
+    domain: dom,
+    primary_email: primaryEmail,
+  });
+  tags.push(detectedLang === 'fr' ? '法语区' : detectedLang === 'es' ? '西语区' : '英语区');
 
   // 4. Channel & email quality tag
   const hasWa = Boolean(String(lead.whatsapp || '').trim());
