@@ -392,14 +392,19 @@ function resolveImapSettings(cfg: ReturnType<typeof getEmailConfigRow>): {
   return { ok: false, reason: '当前发信通道为纯发件 API（Resend/Brevo），需切换或同时配置 Gmail 才能同步收件箱回信' };
 }
 
-const IGNORE_SYSTEM_SENDERS = [
-  'no-reply@accounts.google.com',
-  'noreply@google.com',
-  'googlecommunityteam-noreply@google.com',
-  'security-noreply@google.com',
-  'calendar-notification@google.com',
-  'notifications@github.com',
-  'noreply@github.com',
+const IGNORE_SYSTEM_SENDER_RE =
+  /^(no-?reply|donotreply|do-not-reply|notifications?|updates?|billing|receipts?|news(letter)?|promo|marketing|security|alert)@/i;
+const IGNORE_SYSTEM_DOMAINS = [
+  'facebook.com',
+  'facebookmail.com',
+  'business-updates.facebook.com',
+  'meta.com',
+  'accounts.google.com',
+  'google.com',
+  'github.com',
+  'linkedin.com',
+  'serper.dev',
+  'aliyun.com',
 ];
 
 const INQUIRY_HINT_RE = /\b(generator|genset|kva|kw|cummins|perkins|weichai|yuchai|quote|quotation|price|pricing|fob|cif|proforma|groupe\s+[eé]lectrog[eè]ne|devis|tarif|catalogue)\b/i;
@@ -463,7 +468,14 @@ export async function syncImapReplies(sinceDays = 14): Promise<{
       const fromEmail = String(msg.from_email || '').trim().toLowerCase();
       if (!msgId || !fromEmail) continue;
       if (fromEmail === selfEmail && !msg.is_bounce) continue;
-      if (!msg.is_bounce && IGNORE_SYSTEM_SENDERS.some((s) => fromEmail.includes(s))) continue;
+      const fromDom = fromEmail.split('@')[1] || '';
+      if (
+        !msg.is_bounce &&
+        (IGNORE_SYSTEM_SENDER_RE.test(fromEmail) ||
+          IGNORE_SYSTEM_DOMAINS.some((d) => fromDom === d || fromDom.endsWith(`.${d}`)))
+      ) {
+        continue;
+      }
 
       const exists = db.prepare('SELECT id FROM email_replies WHERE message_id = ?').get(msgId);
       if (exists) continue;

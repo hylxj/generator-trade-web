@@ -374,6 +374,15 @@ const BAD_EMAIL_DOMAINS = [
   'google.com',
   'gstatic.com',
   'cloudflare.com',
+  'wa.link',
+  'linktr.ee',
+  'freshdesk.com',
+  'zendesk.com',
+  'wix.com',
+  'shopify.com',
+  'squarespace.com',
+  'godaddy.com',
+  'mailchimp.com',
 ];
 
 const BAD_EMAIL_EXTS = /\.(png|jpg|jpeg|gif|svg|webp|ico|css|js|woff|woff2|ttf|pdf|mp4|zip)$/i;
@@ -833,6 +842,7 @@ const OFFICIAL_OEM_PATTERNS = [
   /\bcaterpillar\b/i,
   /\bperkins\s+(engines|africa)\b/i,
   /\bcat\s+dealer\b/i,
+  /\baksa\s+generators?\b/i,
 ];
 
 const OFFICIAL_OEM_DOMAINS = new Set([
@@ -849,7 +859,31 @@ const OFFICIAL_OEM_DOMAINS = new Set([
   'mikano-intl.com',
   'jmglimited.com',
   'jmgghana.com',
+  'aksaghana.com',
+  'aksausa.com',
+  'aksa.com.tr',
+  'baudouin.com',
 ]);
+
+const COMPETITOR_EXPORTER_DOMAINS = [
+  'hichaipower.com',
+  'letonpower.com',
+  'leadingpower-elec.com',
+  'leading-power.cn',
+  'starkgen.com',
+  'ade-power.com',
+  'deltronpowersystems.com',
+  'deltapowersystems.net',
+  'geniwatt.fr',
+];
+
+const NON_CORE_INDUSTRY_DOMAINS = [
+  'pumaenergy.com',
+  'totachi.com',
+  'fluiconnecto.com',
+  'takoradigas.com',
+  'vanvliet-dist.com',
+];
 
 const SOCIAL_NOISE_DOMAINS = ['instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'tiktok.com', 'twitter.com', 'x.com', 'youtube.com', 'jiji.', 'tonaton.', 'jumia.', 'goafricaonline.'];
 
@@ -889,7 +923,8 @@ export function pickPrimaryEmail(lead: {
     }
     if (!FREE_EMAIL_DOMAINS.has(dom)) score += 25;
     if (countryHint && (dom.includes(countryHint) || local.includes(countryHint))) score += 15;
-    if (/^(sales|export|info|contact|enquir|inquir|commercial|ventes|direction|admin|hello|ask)/i.test(local)) score += 12;
+    if (/^(sales|export|info|contact|enquir|inquir|commercial|ventes|direction|admin|hello|ask|bonjour)/i.test(local)) score += 12;
+    if (/^\d{2,}[a-z]/i.test(local)) score -= 80; // Penalize phone-digit glued emails like 25bonjour@...
     if (local.includes('support') || local.includes('billing')) score -= 5;
     return score;
   };
@@ -940,6 +975,16 @@ export function classifyAndTagLead(lead: {
     OFFICIAL_OEM_DOMAINS.has(dom) ||
     OFFICIAL_OEM_PATTERNS.some((re) => re.test(fullText));
 
+  const isCompetitorExporter =
+    primaryEmail.endsWith('.cn') ||
+    COMPETITOR_EXPORTER_DOMAINS.some((c) => dom === c || dom.endsWith(`.${c}`)) ||
+    /\boem\s+genset.*exporters?\b/i.test(fullText) ||
+    /\bbuyer'?s\s+guide\b/i.test(fullText) ||
+    String(lead.whatsapp || '').startsWith('+86') ||
+    String(lead.whatsapp || '').startsWith('+90');
+
+  const isNonCore = NON_CORE_INDUSTRY_DOMAINS.some((c) => dom === c || dom.endsWith(`.${c}`));
+
   const tags: string[] = [];
   let excluded = 0;
   let excludeReason = '';
@@ -949,10 +994,18 @@ export function classifyAndTagLead(lead: {
     tags.push('社媒噪点');
     excluded = 1;
     excludeReason = '社媒/目录噪点';
+  } else if (isCompetitorExporter) {
+    tags.push('同行/出口厂家');
+    excluded = 1;
+    excludeReason = '中国/海外同行出口厂家（自动排除群发）';
   } else if (isOfficialOem) {
     tags.push('品牌官方代理/原厂');
     excluded = 1;
     excludeReason = '品牌原厂/官方总代（暂排除自动群发）';
+  } else if (isNonCore) {
+    tags.push('非核心行业');
+    excluded = 1;
+    excludeReason = '非发电机主营行业（油气/液压/卡车等，自动排除）';
   } else if (/\b(rental|hire|leasing|location\s+de\s+groupes?|temporary\s+power|event\s+power)\b/i.test(fullText)) {
     tags.push('设备租赁商');
   } else if (/\b(engineering|contractor|contracting|mep|epc|electrical\s+services|solar|energy\s+solutions|power\s+solutions|g[eé]nie\s+[eé]lectrique|installation)\b/i.test(fullText)) {
@@ -1016,7 +1069,7 @@ export function classifyAndTagLead(lead: {
 
   // Keep any user-added custom tags that don't collide with managed auto tags
   const managedSet = new Set([
-    '社媒噪点', '品牌官方代理/原厂', '设备租赁商', '机电工程商', '维保配件商', '独立经销商',
+    '社媒噪点', '同行/出口厂家', '非核心行业', '品牌官方代理/原厂', '设备租赁商', '机电工程商', '维保配件商', '独立经销商',
     '康明斯系', '帕金斯系', '国产主力', '欧美大牌', '多品牌/未标明',
     '英语区', '法语区', '西语区',
     '企业域名邮箱', '免费邮箱', '双通道(邮箱+WA)', '仅邮箱', '仅WhatsApp', '待补联系方式', '邮箱退信',
