@@ -1079,8 +1079,8 @@ We work primarily with local equipment dealers, wholesalers, and project contrac
 
 - Power Range: 15kVA to 2500kVA (50Hz / 60Hz, 400/230V)
 - Engine Options: Genuine Cummins (DCEC/CCEC), Perkins, Weichai, Yuchai, Shangchai (SDEC), and economical 4-cylinder series
-- Alternators & Build: 100% pure copper brushless alternators (Wuxi Faraday / Stamford / Leroy-Somer), SmartGen or DeepSea controllers, open-frame, rainproof silent canopy, mobile trailer, and containerized types
-- Factory Quality Control: Every unit completes 0% to 110% full load-bank testing with video inspection before shipment to {{port}}
+- Alternators & Build: Brushless alternators matched to your market tier — from 100% pure copper options (Wuxi Faraday / Stamford / Leroy-Somer) to budget-friendly commercial builds, always clearly specified on every quote; paired with SmartGen controllers (optional DeepSea upgrade), open-frame, rainproof silent canopy, mobile trailer, and containerized types
+- Factory Quality Control: Pre-shipment running inspection and load-bank test video (up to 110% load) provided before shipping to {{port}}
 
 We are not asking to replace your current suppliers—many of our dealer partners first keep us as a backup source to compare wholesale FOB/CIF {{port}} pricing and delivery lead times (typically 12–18 days for standard models).
 
@@ -1102,11 +1102,11 @@ Website: https://www.dinggangpower.com`,
       subject: 'Wholesale dealer price reference — Cummins / Perkins / Weichai gensets ({{port}})',
       body: `Hello {{company}} Team,
 
-Following up from Dinggang Power (Chengdu, China){{brands_note}}. For quick dealer margin comparison in {{country}}, here are a few standard factory-direct reference configurations (50Hz 400/230V, 100% copper brushless alternator):
+Following up from Dinggang Power (Chengdu, China){{brands_note}}. For quick dealer margin comparison in {{country}}, here are a few standard factory-direct reference configurations (50Hz 400/230V, brushless alternator tiers clearly specified per quote):
 
 {{price_lines}}
 
-All sets are available in open-frame or 1.5mm/2.0mm weatherproof silent canopy with optional ATS auto-transfer switch and 50°C tropical radiator. Full 25%–110% load-bank test video is provided before shipment to {{port}}.
+All sets are available in open-frame or 1.5mm/2.0mm weatherproof silent canopy with SmartGen controller (optional DeepSea upgrade), ATS auto-transfer switch, and 50°C tropical radiator. Pre-shipment running inspection and load-bank test video (up to 110% load) are available before shipping to {{port}}.
 
 Let me know which kVA ratings you move most regularly and I will send an updated FOB / CIF {{port}} wholesale sheet within 24 hours.
 
